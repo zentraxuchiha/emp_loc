@@ -444,16 +444,18 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
                         }
                     } else {
-                        Text("Share this one-time token with ${result.fullName}:", style = MaterialTheme.typography.bodySmall)
+                        val inviteLink = "${tokenStore.baseUrl.trimEnd('/')}/join/${result.inviteToken ?: ""}"
+                        Text("Send this single setup link to ${result.fullName}:", style = MaterialTheme.typography.bodySmall)
                         Card(Modifier.fillMaxWidth()) {
                             Text(
-                                text = result.inviteToken ?: "",
+                                text = inviteLink,
                                 modifier = Modifier.padding(12.dp),
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                         Text(
-                            "Server URL to enter in Employee app:\n${tokenStore.baseUrl}",
+                            "When they open the link, they fill name/code/department/phone, set a password, accept consent, and appear on your dashboard immediately.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -486,22 +488,20 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     ) { Text("Generate Token") }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val inviteLink = "${tokenStore.baseUrl.trimEnd('/')}/join/${result.inviteToken ?: ""}"
                         OutlinedButton(onClick = {
-                            val token = result.inviteToken ?: ""
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Invite Token", token))
-                            Toast.makeText(context, "Token copied", Toast.LENGTH_SHORT).show()
-                        }) { Text("Copy") }
+                            cm.setPrimaryClip(ClipData.newPlainText("Invite Link", inviteLink))
+                            Toast.makeText(context, "Invite link copied", Toast.LENGTH_SHORT).show()
+                        }) { Text("Copy Link") }
                         Button(onClick = {
-                            val shareText = "Workforce Guardian Invite\n" +
-                                "Server URL: ${tokenStore.baseUrl}\n" +
-                                "Invite Token: ${result.inviteToken ?: ""}"
+                            val shareText = "Complete your Workforce Guardian setup here:\n$inviteLink"
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, shareText)
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share Invite"))
-                        }) { Text("Share") }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Setup Link"))
+                        }) { Text("Share Link") }
                     }
                 }
             },

@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from app.api import admin, alerts, auth, devices, geofences, locations, shifts, ws
+from app.api import admin, alerts, auth, devices, geofences, join, locations, shifts, ws
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.rate_limit import rate_limiter
@@ -113,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(geofences.router, prefix=prefix)
     app.include_router(alerts.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)
+    app.include_router(join.router)
     app.include_router(ws.router)
     return app
 
