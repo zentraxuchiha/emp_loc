@@ -70,6 +70,8 @@ import com.workforceguardian.core.ui.StatusRiskRed
 import com.workforceguardian.core.ui.WorkforceGuardianTheme
 import com.workforceguardian.employee.tracking.LocationTrackingService
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import retrofit2.HttpException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -173,10 +175,16 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                             val api = WorkforceApi.create(tokenStore)
                             val diag = DeviceDiagnosticsHelper.collect(context)
                             val fp = tokenStore.getOrCreateDeviceFingerprint()
+                            val rawInvite = inviteToken.trim()
+                            val cleanToken = if (rawInvite.contains("/join/")) {
+                                rawInvite.substringAfter("/join/").substringBefore("?").substringBefore("/").trim()
+                            } else {
+                                rawInvite
+                            }
                             val tokens = if (isRegisterMode) {
                                 api.registerWithInvite(
                                     RegisterInviteRequest(
-                                        inviteToken = inviteToken.trim(),
+                                        inviteToken = cleanToken,
                                         password = password,
                                         consentAccepted = consentChecked,
                                         deviceFingerprint = fp,
@@ -208,7 +216,13 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         }.onSuccess {
                             onAuthenticated()
                         }.onFailure { err ->
-                            statusMessage = err.message ?: "Authentication failed"
+                            statusMessage = if (err is HttpException) {
+                                val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+                                val detail = runCatching { JSONObject(body ?: "").optString("detail") }.getOrNull()
+                                if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
+                            } else {
+                                err.message ?: "Authentication failed"
+                            }
                         }
                     }
                 }

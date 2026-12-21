@@ -102,9 +102,13 @@ interface WorkforceApi {
                 .writeTimeout(20, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
                     val original = chain.request()
+                    val path = original.url.encodedPath
+                    val isPublicAuth = path.endsWith("/auth/login") ||
+                        path.endsWith("/auth/register-invite") ||
+                        path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
-                    if (!token.isNullOrBlank()) {
+                    if (!isPublicAuth && !token.isNullOrBlank()) {
                         builder.header("Authorization", "Bearer $token")
                     }
                     chain.proceed(builder.build())
