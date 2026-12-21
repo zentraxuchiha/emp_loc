@@ -78,6 +78,7 @@ import com.workforceguardian.core.ui.StatusLiveGreen
 import com.workforceguardian.core.ui.StatusRiskRed
 import com.workforceguardian.core.ui.StatusStaleAmber
 import com.workforceguardian.core.ui.WorkforceGuardianTheme
+import com.workforceguardian.core.ui.WorkforceSplashScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -94,6 +95,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdminAppRoot(tokenStore: TokenStore) {
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2_200L)
+        showSplash = false
+    }
+    if (showSplash) {
+        WorkforceSplashScreen(appSubtitle = "Admin App")
+        return
+    }
     var loggedIn by remember { mutableStateOf(tokenStore.isLoggedIn) }
     if (!loggedIn) {
         AdminLoginScreen(tokenStore = tokenStore, onLogin = { loggedIn = true })
