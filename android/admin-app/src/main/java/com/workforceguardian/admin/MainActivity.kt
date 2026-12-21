@@ -196,6 +196,14 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refreshAll() }
+    LaunchedEffect(tab) {
+        if (tab == 1) {
+            while (true) {
+                refreshAll()
+                kotlinx.coroutines.delay(10_000L)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -281,6 +289,16 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     employees = employees,
                     geofences = geofences,
                     routeHistory = selectedHistory,
+                    onEmployeeClick = { emp ->
+                        selectedEmployee = emp
+                        scope.launch {
+                            runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                                .onSuccess {
+                                    selectedHistory = it
+                                    playbackIndex = (it.size - 1).coerceAtLeast(0)
+                                }
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
