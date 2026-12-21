@@ -8,7 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -52,6 +55,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -114,7 +119,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     var consentChecked by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
+    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
+        modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
         topBar = { TopAppBar(title = { Text("Workforce Guardian — Employee") }) }
     ) { padding ->
         Column(
@@ -246,6 +254,9 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var activeShiftId by remember { mutableStateOf(tokenStore.activeShiftId) }
     var history by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var devModeBlocked by remember { mutableStateOf(DeviceDiagnosticsHelper.collect(context).developerOptionsEnabled) }
+    var mockPopupMessage by remember { mutableStateOf<String?>(null) }
+    var revokedPopup by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -254,8 +265,24 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     LaunchedEffect(trackingState.isRevoked) {
         if (trackingState.isRevoked) {
             activeShiftId = null
-            tokenStore.clearSession()
-            onLogout()
+            revokedPopup = true
+        }
+    }
+
+    LaunchedEffect(trackingState.lastError) {
+        val msg = trackingState.lastError ?: return@LaunchedEffect
+        if (msg.contains("Developer Options", ignoreCase = true)) {
+            devModeBlocked = true
+        } else if (msg.contains("Mock location", ignoreCase = true)) {
+            mockPopupMessage = msg
+        }
+    }
+
+    // Re-check Developer Options periodically so the popup clears automatically once turned off
+    LaunchedEffect(Unit) {
+        while (true) {
+            devModeBlocked = DeviceDiagnosticsHelper.collect(context).developerOptionsEnabled
+            kotlinx.coroutines.delay(2_000L)
         }
     }
 
@@ -289,7 +316,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
+    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
+        modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = { Text("Workforce Guardian") },
@@ -529,5 +559,67 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Contact your organization administrator for shift adjustments, device replacement, or account issues.")
             }
         }
+    }
+    if (showOverlay) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    when {
+                        revokedPopup -> {
+                            Text("Account Revoked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
+                            Text("You are revoked. Your session has been terminated by your administrator.")
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                                onClick = {
+                                    revokedPopup = false
+                                    tokenStore.clearSession()
+                                    onLogout()
+                                }
+                            ) { Text("OK") }
+                        }
+                        devModeBlocked -> {
+                            Text("Developer Options Detected", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
+                            Text("Developer Options is currently turned ON on this device. Please turn off Developer Options in Settings to use Workforce Guardian tracking.")
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                                onClick = { DeviceDiagnosticsHelper.openDeveloperOptionsSettings(context) }
+                            ) { Text("Open Developer Settings") }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    devModeBlocked = DeviceDiagnosticsHelper.collect(context).developerOptionsEnabled
+                                }
+                            ) { Text("I Turned It Off — Recheck") }
+                        }
+                        mockPopupMessage != null -> {
+                            Text("Mock Location Rejected", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
+                            Text(mockPopupMessage ?: "Mock location detected and rejected.")
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                                onClick = { mockPopupMessage = null }
+                            ) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
 }
