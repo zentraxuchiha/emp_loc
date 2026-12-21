@@ -90,34 +90,23 @@ fun WorkforceSplashScreen(appSubtitle: String) {
 @Composable
 fun DeveloperCreditFooter() {
     Column(
-        modifier = Modifier
-            .background(GuardianNavy, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "DEVELOPED BY",
+            text = "DEVELOPED BY  ·  SOUMYA BISWAS",
+            color = Color(0xFF64748B),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "West Bengal – 743401",
             color = Color(0xFF94A3B8),
             fontSize = 10.sp,
-            letterSpacing = 1.6.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "SOUMYA BISWAS",
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "West Bengal - 743401",
-            color = GuardianTealLight,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.6.sp,
             textAlign = TextAlign.Center
         )
     }

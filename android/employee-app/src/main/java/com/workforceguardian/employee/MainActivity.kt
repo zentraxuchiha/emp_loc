@@ -377,13 +377,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Hello, ${tokenStore.userName ?: "Employee"}", style = MaterialTheme.typography.titleLarge)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    DeveloperCreditFooter()
-                }
+                Text("Hello, ${tokenStore.userName ?: "Employee"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -470,6 +464,13 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 ) {
                     Text("End Shift & Stop Tracking")
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
                 }
             }
 

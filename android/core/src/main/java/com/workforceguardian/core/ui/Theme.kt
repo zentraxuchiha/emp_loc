@@ -19,8 +19,16 @@ private val LightColors = lightColorScheme(
     onPrimary = Color.White,
     secondary = GuardianNavy,
     onSecondary = Color.White,
-    background = GuardianSurface,
+    background = Color(0xFFF8FAFC),
     surface = Color.White,
+    surfaceVariant = Color(0xFFF1F5F9),
+    surfaceContainer = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainerHigh = Color(0xFFF8FAFC),
+    surfaceContainerLowest = Color.White,
+    secondaryContainer = Color(0xFFCCFBF1),
+    onSecondaryContainer = GuardianTeal,
+    outlineVariant = Color(0xFFE2E8F0),
     error = StatusRiskRed
 )
 
