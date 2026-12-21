@@ -105,6 +105,7 @@ fun WorkforceMapLibreView(
         true
     }
     val mapView = remember { MapView(context) }
+    val hasAutoCentered = remember { mutableListOf(false) }
 
     DisposableEffect(Unit) {
         mapView.onStart()
@@ -193,13 +194,14 @@ fun WorkforceMapLibreView(
 
                         val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
                         val target = if (firstWithCoords != null) {
+                            hasAutoCentered[0] = true
                             LatLng(firstWithCoords.latitude!!, firstWithCoords.longitude!!)
                         } else {
                             LatLng(20.5937, 78.9629)
                         }
                         map.cameraPosition = CameraPosition.Builder()
                             .target(target)
-                            .zoom(if (firstWithCoords != null) 14.0 else 4.5)
+                            .zoom(if (firstWithCoords != null) 14.5 else 4.5)
                             .build()
                     }
                 }
@@ -210,6 +212,16 @@ fun WorkforceMapLibreView(
                 val style = map.style ?: return@getMapAsync
                 if (style.isFullyLoaded) {
                     pushDataToStyle(style, employees, geofences, routeHistory)
+                    if (!hasAutoCentered[0]) {
+                        val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
+                        if (firstWithCoords != null) {
+                            hasAutoCentered[0] = true
+                            map.cameraPosition = CameraPosition.Builder()
+                                .target(LatLng(firstWithCoords.latitude!!, firstWithCoords.longitude!!))
+                                .zoom(14.5)
+                                .build()
+                        }
+                    }
                 }
             }
         }
