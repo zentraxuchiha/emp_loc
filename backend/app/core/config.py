@@ -36,7 +36,7 @@ class Settings(BaseSettings):
 
     # 0 = unlimited retention (no automatic deletion)
     location_retention_days: int = 0
-    stale_location_seconds: int = 180
+    stale_location_seconds: int = 45
     max_realistic_speed_mps: float = 55.0  # ~198 km/h
     max_clock_drift_seconds: int = 120
 

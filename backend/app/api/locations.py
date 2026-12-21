@@ -27,7 +27,7 @@ from app.schemas.api import (
     LocationBatchRequest,
     LocationPingResponse,
 )
-from app.services.alerts import create_alert
+from app.services.alerts import create_alert, resolve_open_stale_alerts, scan_stale_locations
 from app.services.geofence import evaluate_geofences_for_ping
 from app.services.integrity import evaluate_location_integrity
 from app.services.ws_manager import ws_manager
@@ -231,7 +231,34 @@ async def ingest_location_batch(
     if not stored_pings:
         return []
 
+    # Fresh ping arrived -> auto-resolve any open signal-lost/stale alerts
+    resolve_open_stale_alerts(db, auth.org_id, auth.user.id)
+
+    # Low battery alert (<= 15% and not charging, deduplicated while open)
     latest = stored_pings[-1]
+    if latest.battery_percent is not None and latest.battery_percent <= 15 and not latest.is_charging:
+        from app.models.entities import Alert, AlertStatus
+        existing_low = db.scalar(
+            select(Alert).where(
+                Alert.org_id == auth.org_id,
+                Alert.user_id == auth.user.id,
+                Alert.alert_type == AlertType.BATTERY_LOW.value,
+                Alert.status == AlertStatus.OPEN.value,
+            )
+        )
+        if not existing_low:
+            create_alert(
+                db,
+                org_id=auth.org_id,
+                user_id=auth.user.id,
+                device_id=device_id,
+                alert_type=AlertType.BATTERY_LOW.value,
+                severity=AlertSeverity.WARNING.value,
+                title=f"Low battery: {auth.user.full_name} ({latest.battery_percent}%)",
+                message=f"{auth.user.full_name}'s phone battery dropped to {latest.battery_percent}% and is not charging.",
+                metadata_json={"battery_percent": latest.battery_percent},
+            )
+    db.commit()
     await ws_manager.broadcast(
         auth.org_id,
         {
@@ -261,6 +288,7 @@ async def ingest_location_batch(
 
 @router.get("/live", response_model=list[LiveEmployeeSnapshot])
 def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    scan_stale_locations(db, admin.org_id)
     settings = get_settings()
     now = datetime.now(timezone.utc)
     stale_cutoff = now - timedelta(seconds=settings.stale_location_seconds)

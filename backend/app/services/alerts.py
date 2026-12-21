@@ -85,15 +85,19 @@ def scan_stale_locations(db: Session, org_id: str) -> int:
         user = db.get(User, shift.user_id)
         name = user.full_name if user else shift.user_id
         age_seconds = int((datetime.now(timezone.utc) - reference_time).total_seconds())
+        severity = AlertSeverity.CRITICAL.value if age_seconds >= 120 else AlertSeverity.WARNING.value
         create_alert(
             db,
             org_id=org_id,
             user_id=shift.user_id,
             device_id=shift.device_id,
             alert_type=AlertType.STALE_LOCATION.value,
-            severity=AlertSeverity.WARNING.value,
-            title=f"Stale location: {name}",
-            message=f"No location update received from {name} for {age_seconds} seconds during an active shift.",
+            severity=severity,
+            title=f"Signal lost: {name} ({age_seconds}s ago)",
+            message=(
+                f"No location update received from {name} for {age_seconds}s during an active shift. "
+                "Possible causes: app force-stopped, app data cleared, permissions removed, GPS/internet off, or battery saver."
+            ),
             metadata_json={"shift_id": shift.id, "age_seconds": age_seconds},
         )
         created += 1
@@ -101,3 +105,20 @@ def scan_stale_locations(db: Session, org_id: str) -> int:
     if created:
         db.commit()
     return created
+
+
+def resolve_open_stale_alerts(db: Session, org_id: str, user_id: str) -> int:
+    """Auto-resolve open stale/signal-lost alerts once fresh pings resume."""
+    open_stale = db.scalars(
+        select(Alert).where(
+            Alert.org_id == org_id,
+            Alert.user_id == user_id,
+            Alert.alert_type == AlertType.STALE_LOCATION.value,
+            Alert.status == AlertStatus.OPEN.value,
+        )
+    ).all()
+    now = datetime.now(timezone.utc)
+    for a in open_stale:
+        a.status = AlertStatus.RESOLVED.value
+        a.resolved_at = now
+    return len(open_stale)
