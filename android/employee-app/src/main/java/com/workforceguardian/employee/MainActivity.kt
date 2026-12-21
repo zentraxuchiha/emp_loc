@@ -1,13 +1,20 @@
 package com.workforceguardian.employee
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -329,17 +336,48 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var mockPopupMessage by remember { mutableStateOf<String?>(null) }
     var revokedPopup by remember { mutableStateOf(false) }
 
+    val gpsResolutionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && !activeShiftId.isNullOrBlank() && !trackingState.isTracking) {
+            LocationTrackingService.start(context)
+        }
+    }
+
+    fun promptEnableGps() {
+        val req = LocationSettingsRequest.Builder()
+            .addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L).build())
+            .setAlwaysShow(true)
+            .build()
+        LocationServices.getSettingsClient(context)
+            .checkLocationSettings(req)
+            .addOnFailureListener { ex ->
+                if (ex is ResolvableApiException) {
+                    runCatching {
+                        gpsResolutionLauncher.launch(IntentSenderRequest.Builder(ex.resolution).build())
+                    }.onFailure {
+                        DeviceDiagnosticsHelper.openLocationSettings(context)
+                    }
+                } else {
+                    DeviceDiagnosticsHelper.openLocationSettings(context)
+                }
+            }
+    }
+
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             DeviceDiagnosticsHelper.collect(context).fineLocationGranted
-        if (fineGranted && !activeShiftId.isNullOrBlank() && !trackingState.isTracking) {
-            LocationTrackingService.start(context)
+        if (fineGranted) {
+            promptEnableGps()
+            if (!activeShiftId.isNullOrBlank() && !trackingState.isTracking) {
+                LocationTrackingService.start(context)
+            }
         }
     }
 
-    // Automatically request location + notification permissions on first open
+    // Automatically request location + notification permissions (and GPS toggle) on first open
     LaunchedEffect(Unit) {
         val diag = DeviceDiagnosticsHelper.collect(context)
         if (!diag.fineLocationGranted) {
@@ -351,6 +389,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 perms.add(Manifest.permission.POST_NOTIFICATIONS)
             }
             permLauncher.launch(perms.toTypedArray())
+        } else if (!diag.gpsEnabled) {
+            promptEnableGps()
         }
     }
 
@@ -508,6 +548,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             perms.add(Manifest.permission.POST_NOTIFICATIONS)
                         }
                         permLauncher.launch(perms.toTypedArray())
+                        promptEnableGps()
 
                         scope.launch {
                             runCatching {
