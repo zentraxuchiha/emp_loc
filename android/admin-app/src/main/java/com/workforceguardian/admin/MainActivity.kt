@@ -343,6 +343,13 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 } ?: Text(loadError ?: "Loading dashboard metrics...", color = if (loadError != null) StatusRiskRed else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
+                }
+                Spacer(Modifier.height(4.dp))
                 Text("Geofences (${geofences.size})", style = MaterialTheme.typography.titleMedium)
                 geofences.forEach { f ->
                     Card(Modifier.fillMaxWidth()) {
@@ -371,13 +378,6 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 ) { Text("Add Sample Geofence") }
 
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    DeveloperCreditFooter()
-                }
                 Spacer(Modifier.height(8.dp))
                 Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
                 auditLogs.take(6).forEach { log ->
