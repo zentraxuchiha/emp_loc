@@ -131,7 +131,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Workforce Guardian — Employee") }) }
+        topBar = { TopAppBar(title = { Text("KarmDrishti — Employee") }) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -330,7 +330,18 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Workforce Guardian") },
+                title = {
+                    Column {
+                        Text("KarmDrishti")
+                        if (tab == 0) {
+                            Text(
+                                text = "Developed by \"SOUMYA BISWAS\" • West Bengal - 743401",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                },
                 actions = {
                     TextButton(onClick = {
                         LocationTrackingService.stop(context)
@@ -464,13 +475,6 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 ) {
                     Text("End Shift & Stop Tracking")
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    DeveloperCreditFooter()
                 }
             }
 

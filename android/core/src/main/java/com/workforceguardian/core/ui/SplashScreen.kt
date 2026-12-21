@@ -43,7 +43,7 @@ fun WorkforceSplashScreen(appSubtitle: String) {
                 modifier = Modifier.size(64.dp)
             )
             Text(
-                text = "Workforce Guardian",
+                text = "KarmDrishti",
                 color = Color.White,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,

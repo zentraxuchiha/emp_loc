@@ -128,7 +128,7 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Workforce Guardian — Admin") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("KarmDrishti — Admin") }) }) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -219,7 +219,18 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Guardian Admin") },
+                title = {
+                    Column {
+                        Text(if (tab == 0) "Admin" else "KarmDrishti Admin")
+                        if (tab == 0) {
+                            Text(
+                                text = "Developed by \"SOUMYA BISWAS\" • West Bengal - 743401",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                },
                 actions = {
                     IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
                     TextButton(onClick = onLogout) { Text("Sign Out") }
@@ -292,13 +303,6 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
                 auditLogs.take(6).forEach { log ->
                     Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    DeveloperCreditFooter()
                 }
             }
 
