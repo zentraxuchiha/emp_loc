@@ -103,12 +103,10 @@ private fun promptBiometricUnlock(
     onUnlocked: () -> Unit,
     onError: (String) -> Unit
 ) {
-    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
     val canAuth = BiometricManager.from(activity).canAuthenticate(authenticators)
     if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-        // No fingerprint/PIN enrolled on this device — avoid locking admin out
-        onUnlocked()
+        onError("Fingerprint biometric is not enrolled on this device.")
         return
     }
     val executor = ContextCompat.getMainExecutor(activity)
@@ -127,7 +125,8 @@ private fun promptBiometricUnlock(
     )
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle("Unlock KarmDrishti Admin")
-        .setSubtitle("Verify your fingerprint or screen lock")
+        .setSubtitle("Verify your fingerprint to continue")
+        .setNegativeButtonText("Cancel")
         .setAllowedAuthenticators(authenticators)
         .build()
     prompt.authenticate(info)
