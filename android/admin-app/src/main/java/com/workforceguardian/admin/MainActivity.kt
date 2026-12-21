@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
@@ -82,20 +86,55 @@ import com.workforceguardian.core.ui.WorkforceGuardianTheme
 import com.workforceguardian.core.ui.WorkforceSplashScreen
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val tokenStore = TokenStore(this)
         setContent {
             WorkforceGuardianTheme {
-                AdminAppRoot(tokenStore = tokenStore)
+                AdminAppRoot(activity = this, tokenStore = tokenStore)
             }
         }
     }
 }
 
+private fun promptBiometricUnlock(
+    activity: FragmentActivity,
+    onUnlocked: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    val canAuth = BiometricManager.from(activity).canAuthenticate(authenticators)
+    if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+        // No fingerprint/PIN enrolled on this device — avoid locking admin out
+        onUnlocked()
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(activity)
+    val prompt = BiometricPrompt(
+        activity,
+        executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                onUnlocked()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                onError(errString.toString())
+            }
+        }
+    )
+    val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle("Unlock KarmDrishti Admin")
+        .setSubtitle("Verify your fingerprint or screen lock")
+        .setAllowedAuthenticators(authenticators)
+        .build()
+    prompt.authenticate(info)
+}
+
 @Composable
-private fun AdminAppRoot(tokenStore: TokenStore) {
+private fun AdminAppRoot(activity: FragmentActivity, tokenStore: TokenStore) {
     var showSplash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2_200L)
@@ -106,14 +145,59 @@ private fun AdminAppRoot(tokenStore: TokenStore) {
         return
     }
     var loggedIn by remember { mutableStateOf(tokenStore.isLoggedIn) }
+    var unlocked by remember { mutableStateOf(false) }
+    var bioError by remember { mutableStateOf<String?>(null) }
+
     if (!loggedIn) {
-        AdminLoginScreen(tokenStore = tokenStore, onLogin = { loggedIn = true })
+        AdminLoginScreen(tokenStore = tokenStore, onLogin = {
+            loggedIn = true
+            unlocked = true
+        })
+    } else if (!unlocked) {
+        LaunchedEffect(Unit) {
+            promptBiometricUnlock(
+                activity = activity,
+                onUnlocked = { unlocked = true; bioError = null },
+                onError = { bioError = it }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Default.Fingerprint,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 16.dp).height(64.dp)
+            )
+            Text("Admin Locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                bioError ?: "Verify your fingerprint to access the Admin dashboard",
+                color = if (bioError != null) StatusRiskRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = {
+                bioError = null
+                promptBiometricUnlock(
+                    activity = activity,
+                    onUnlocked = { unlocked = true; bioError = null },
+                    onError = { bioError = it }
+                )
+            }) { Text("Unlock with Fingerprint") }
+        }
     } else {
         AdminMainScreen(
             tokenStore = tokenStore,
             onLogout = {
                 tokenStore.clearSession()
                 loggedIn = false
+                unlocked = false
             }
         )
     }

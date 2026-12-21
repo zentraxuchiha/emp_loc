@@ -32,4 +32,5 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation("org.maplibre.gl:android-sdk:11.5.2")
+    implementation("androidx.biometric:biometric:1.1.0")
 }
