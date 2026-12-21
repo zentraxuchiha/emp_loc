@@ -385,7 +385,28 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item { Text("Alerts & Integrity Warnings", style = MaterialTheme.typography.titleLarge) }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Alerts & Integrity Warnings", style = MaterialTheme.typography.titleLarge)
+                        if (alerts.isNotEmpty()) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { api.clearAllAlerts() }
+                                        .onSuccess {
+                                            alerts = emptyList()
+                                            refreshAll()
+                                        }
+                                        .onFailure { err ->
+                                            Toast.makeText(context, "Clear failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                }
+                            }) { Text("Clear All", color = StatusRiskRed) }
+                        }
+                    }
+                }
                 if (alerts.isEmpty()) {
                     item { Text("No alerts recorded.") }
                 } else {
@@ -400,8 +421,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 Text(alert.title, fontWeight = FontWeight.SemiBold)
                                 Text(alert.message, style = MaterialTheme.typography.bodySmall)
                                 Text("Status: ${alert.status} • ${alert.createdAt.take(19)}", style = MaterialTheme.typography.bodySmall)
-                                if (alert.status == "open") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (alert.status == "open") {
                                         TextButton(onClick = {
                                             scope.launch {
                                                 runCatching { api.acknowledgeAlert(alert.id) }.onSuccess { refreshAll() }
@@ -413,6 +434,18 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                             }
                                         }) { Text("Resolve") }
                                     }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching { api.deleteAlert(alert.id) }
+                                                .onSuccess {
+                                                    alerts = alerts.filterNot { it.id == alert.id }
+                                                    refreshAll()
+                                                }
+                                                .onFailure { err ->
+                                                    Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                                }
+                                        }
+                                    }) { Text("Delete", color = StatusRiskRed) }
                                 }
                             }
                         }

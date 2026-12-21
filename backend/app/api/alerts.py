@@ -65,3 +65,26 @@ def resolve_alert(
 def trigger_stale_scan(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
     created = scan_stale_locations(db, admin.org_id)
     return {"stale_alerts_created": created}
+
+
+@router.delete("/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_alert(
+    alert_id: str,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    alert = db.get(Alert, alert_id)
+    if not alert or alert.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    db.delete(alert)
+    db.commit()
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+def clear_all_alerts(
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from sqlalchemy import delete as sql_delete
+    db.execute(sql_delete(Alert).where(Alert.org_id == admin.org_id))
+    db.commit()

@@ -91,6 +91,12 @@ interface WorkforceApi {
     @POST("api/v1/alerts/{alertId}/resolve")
     suspend fun resolveAlert(@Path("alertId") alertId: String): AlertResponse
 
+    @DELETE("api/v1/alerts/{alertId}")
+    suspend fun deleteAlert(@Path("alertId") alertId: String)
+
+    @DELETE("api/v1/alerts")
+    suspend fun clearAllAlerts()
+
     @GET("api/v1/admin/dashboard")
     suspend fun getDashboard(): DashboardStatsResponse
 
