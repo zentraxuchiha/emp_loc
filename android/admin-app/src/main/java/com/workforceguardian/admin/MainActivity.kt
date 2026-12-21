@@ -353,9 +353,27 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Geofences (${geofences.size})", style = MaterialTheme.typography.titleMedium)
                 geofences.forEach { f ->
                     Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(f.name, fontWeight = FontWeight.SemiBold)
-                            Text("Type: ${f.fenceType} • Radius: ${f.radiusMeters ?: "polygon"} m", style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, fontWeight = FontWeight.SemiBold)
+                                Text("Type: ${f.fenceType} • Radius: ${f.radiusMeters ?: "polygon"} m", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { api.deleteGeofence(f.id) }
+                                        .onSuccess {
+                                            geofences = geofences.filterNot { it.id == f.id }
+                                            refreshAll()
+                                        }
+                                        .onFailure { err ->
+                                            Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                }
+                            }) { Text("Delete", color = StatusRiskRed) }
                         }
                     }
                 }
