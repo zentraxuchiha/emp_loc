@@ -64,6 +64,8 @@ class LocationTrackingService : Service() {
     private var locationManager: LocationManager? = null
     private var fallbackListener: LocationListener? = null
     private val pendingPings = CopyOnWriteArrayList<LocationPingInput>()
+    @Volatile
+    private var isFlushing = false
 
     override fun onCreate() {
         super.onCreate()
@@ -189,6 +191,9 @@ class LocationTrackingService : Service() {
             isRootedReported = diag.isRootedIndicator
         )
         pendingPings.add(ping)
+        while (pendingPings.size > 50) {
+            pendingPings.removeAt(0)
+        }
 
         _state.value = _state.value.copy(
             isTracking = true,
@@ -203,7 +208,8 @@ class LocationTrackingService : Service() {
     }
 
     private suspend fun flushPending(diag: com.workforceguardian.core.diagnostics.DiagnosticsSnapshot) {
-        if (pendingPings.isEmpty()) return
+        if (pendingPings.isEmpty() || isFlushing) return
+        isFlushing = true
         val batch = pendingPings.toList()
         try {
             api.uploadLocations(
@@ -259,6 +265,8 @@ class LocationTrackingService : Service() {
             _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): HTTP ${e.code()}")
         } catch (e: Exception) {
             _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): ${e.message}")
+        } finally {
+            isFlushing = false
         }
     }
 
