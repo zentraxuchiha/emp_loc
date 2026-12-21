@@ -20,3 +20,5 @@ services:
         value: "*"
       - key: LOCATION_RETENTION_DAYS
         value: "0"
+      - key: GOOGLE_WEB_CLIENT_ID
+        value: "920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com"

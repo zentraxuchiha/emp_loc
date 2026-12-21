@@ -61,8 +61,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
 import com.workforceguardian.core.network.DeviceRegisterRequest
+import com.workforceguardian.core.network.GoogleAuthRequest
 import com.workforceguardian.core.network.LocationPingResponse
 import com.workforceguardian.core.network.LoginRequest
 import com.workforceguardian.core.network.RegisterInviteRequest
@@ -247,6 +252,64 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
             }
             TextButton(onClick = { isRegisterMode = !isRegisterMode; statusMessage = null }) {
                 Text(if (isRegisterMode) "Already registered? Sign in" else "Have an admin invite token? Register")
+            }
+            if (!isRegisterMode) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
+                    Text(
+                        "I consent to shift-based location tracking with a visible notification (for new Google Sign-In accounts).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            statusMessage = null
+                            runCatching {
+                                val cm = CredentialManager.create(context)
+                                val googleIdOption = GetGoogleIdOption.Builder()
+                                    .setServerClientId("920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com")
+                                    .setFilterByAuthorizedAccounts(false)
+                                    .setAutoSelectEnabled(false)
+                                    .build()
+                                val request = GetCredentialRequest.Builder()
+                                    .addCredentialOption(googleIdOption)
+                                    .build()
+                                val result = cm.getCredential(context, request)
+                                val googleCred = GoogleIdTokenCredential.createFrom(result.credential.data)
+                                val api = WorkforceApi.create(tokenStore)
+                                val diag = DeviceDiagnosticsHelper.collect(context)
+                                val fp = tokenStore.getOrCreateDeviceFingerprint()
+                                val tokens = api.googleSignIn(
+                                    GoogleAuthRequest(
+                                        idToken = googleCred.idToken,
+                                        consentAccepted = consentChecked,
+                                        deviceFingerprint = fp,
+                                        manufacturer = diag.manufacturer,
+                                        model = diag.model,
+                                        androidVersion = diag.androidVersion,
+                                        sdkInt = diag.sdkInt
+                                    )
+                                )
+                                tokenStore.saveSession(tokens)
+                                tokenStore.consentAccepted = tokens.user.consentAcceptedAt != null || consentChecked
+                            }.onSuccess {
+                                onAuthenticated()
+                            }.onFailure { err ->
+                                statusMessage = if (err is HttpException) {
+                                    val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+                                    val detail = runCatching { JSONObject(body ?: "").optString("detail") }.getOrNull()
+                                    if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
+                                } else {
+                                    err.message ?: "Google Sign-In failed"
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Continue with Google (Verified Gmail)")
+                }
             }
         }
     }

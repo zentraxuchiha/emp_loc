@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,12 +21,14 @@ from app.core.security import (
 from app.models.entities import (
     Device,
     Invitation,
+    Organization,
     RefreshToken,
     User,
     UserRole,
     new_id,
 )
 from app.schemas.api import (
+    GoogleAuthRequest,
     LoginRequest,
     RefreshRequest,
     RegisterInviteRequest,
@@ -233,6 +236,117 @@ def refresh_tokens(payload: RefreshRequest, db: Session = Depends(get_db)):
     stored.replaced_by_id = "rotated"
     db.commit()
     return new_tokens
+
+
+@router.post("/google", response_model=TokenResponse)
+async def google_sign_in(
+    payload: GoogleAuthRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if not settings.google_web_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google Sign-In is not configured on the server",
+        )
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        res = await client.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"id_token": payload.id_token},
+        )
+    if res.status_code != 200:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google token")
+
+    claims = res.json()
+    if claims.get("aud") != settings.google_web_client_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google token audience mismatch")
+    if str(claims.get("email_verified", "")).lower() != "true":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google email is not verified")
+
+    email = (claims.get("email") or "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google account email missing")
+    display_name = (claims.get("name") or email.split("@")[0]).strip()[:160]
+
+    now = datetime.now(timezone.utc)
+    user = db.scalar(select(User).where(User.email == email))
+    if user:
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+    else:
+        if not payload.consent_accepted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please accept shift-based location tracking consent first",
+            )
+        org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
+        if not org:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Organization not initialized")
+
+        user = User(
+            org_id=org.id,
+            email=email,
+            full_name=display_name,
+            role=UserRole.EMPLOYEE.value,
+            password_hash=hash_password(generate_opaque_token(24)),
+            is_active=True,
+            consent_accepted_at=now,
+            consent_version=payload.consent_version,
+        )
+        db.add(user)
+        db.flush()
+
+    device_id = None
+    if payload.device_fingerprint:
+        device = db.scalar(
+            select(Device).where(
+                Device.org_id == user.org_id,
+                Device.device_fingerprint == payload.device_fingerprint,
+            )
+        )
+        if device:
+            if device.user_id != user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Device is already registered to another employee",
+                )
+            if device.is_revoked:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+            device.last_seen_at = now
+            device_id = device.id
+        else:
+            device = Device(
+                org_id=user.org_id,
+                user_id=user.id,
+                device_fingerprint=payload.device_fingerprint,
+                manufacturer=payload.manufacturer or "Unknown",
+                model=payload.model or "Unknown",
+                android_version=payload.android_version or "Unknown",
+                sdk_int=payload.sdk_int,
+                app_version=payload.app_version,
+                has_play_services=payload.has_play_services,
+                last_seen_at=now,
+            )
+            db.add(device)
+            db.flush()
+            device_id = device.id
+
+    user.last_login_at = now
+    tokens = _issue_session_tokens(db, user, device_id=device_id)
+    record_audit_log(
+        db,
+        org_id=user.org_id,
+        actor_user_id=user.id,
+        action="auth.google_sign_in",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": email, "device_id": device_id},
+    )
+    db.commit()
+    return tokens
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

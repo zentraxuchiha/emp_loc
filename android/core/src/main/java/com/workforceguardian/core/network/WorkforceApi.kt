@@ -22,6 +22,9 @@ interface WorkforceApi {
     @POST("api/v1/auth/register-invite")
     suspend fun registerWithInvite(@Body body: RegisterInviteRequest): TokenResponse
 
+    @POST("api/v1/auth/google")
+    suspend fun googleSignIn(@Body body: GoogleAuthRequest): TokenResponse
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
 
@@ -120,6 +123,7 @@ interface WorkforceApi {
                     val path = original.url.encodedPath
                     val isPublicAuth = path.endsWith("/auth/login") ||
                         path.endsWith("/auth/register-invite") ||
+                        path.endsWith("/auth/google") ||
                         path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
@@ -132,6 +136,7 @@ interface WorkforceApi {
                     val path = response.request.url.encodedPath
                     if (path.endsWith("/auth/login") ||
                         path.endsWith("/auth/register-invite") ||
+                        path.endsWith("/auth/google") ||
                         path.endsWith("/auth/refresh")
                     ) {
                         return@authenticator null

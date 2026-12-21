@@ -44,6 +44,19 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=16, max_length=256)
 
 
+class GoogleAuthRequest(BaseModel):
+    id_token: str = Field(min_length=20)
+    consent_accepted: bool = True
+    consent_version: str = Field(default="1.0", max_length=32)
+    device_fingerprint: Optional[str] = Field(default=None, max_length=128)
+    manufacturer: Optional[str] = Field(default=None, max_length=80)
+    model: Optional[str] = Field(default=None, max_length=120)
+    android_version: Optional[str] = Field(default=None, max_length=32)
+    sdk_int: Optional[int] = Field(default=None, ge=21, le=50)
+    app_version: Optional[str] = Field(default=None, max_length=32)
+    has_play_services: bool = True
+
+
 class UserSummary(ORMModel):
     id: str
     org_id: str
