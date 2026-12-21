@@ -635,14 +635,6 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             cm.setPrimaryClip(ClipData.newPlainText("Invite Link", inviteLink))
                             Toast.makeText(context, "Invite link copied", Toast.LENGTH_SHORT).show()
                         }) { Text("Copy Link") }
-                        Button(onClick = {
-                            val shareText = "Complete your Workforce Guardian setup here:\n$inviteLink"
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share Setup Link"))
-                        }) { Text("Share Link") }
                     }
                 }
             },
