@@ -43,8 +43,6 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 @router.get("/dashboard", response_model=DashboardStatsResponse)
 def get_dashboard(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
-    from app.services.alerts import scan_stale_locations
-    scan_stale_locations(db, admin.org_id)
     settings = get_settings()
     now = datetime.now(timezone.utc)
     stale_cutoff = now - timedelta(seconds=settings.stale_location_seconds)

@@ -288,7 +288,6 @@ async def ingest_location_batch(
 
 @router.get("/live", response_model=list[LiveEmployeeSnapshot])
 def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
-    scan_stale_locations(db, admin.org_id)
     settings = get_settings()
     now = datetime.now(timezone.utc)
     stale_cutoff = now - timedelta(seconds=settings.stale_location_seconds)

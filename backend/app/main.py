@@ -19,17 +19,17 @@ from app.services.retention import purge_expired_location_history
 
 
 async def _background_maintenance_loop() -> None:
-    """Periodic stale-location/signal-lost scanner (every 20s) and optional retention purge."""
+    """Periodic stale-location/signal-lost scanner (every 60s) and optional retention purge."""
     tick = 0
     while True:
-        await asyncio.sleep(20)
+        await asyncio.sleep(60)
         tick += 1
         try:
             with SessionLocal() as db:
                 orgs = db.scalars(select(Organization).where(Organization.is_active.is_(True))).all()
                 for org in orgs:
                     scan_stale_locations(db, org.id)
-                if tick % 180 == 0 and get_settings().location_retention_days > 0:  # Every ~60 minutes
+                if tick % 60 == 0 and get_settings().location_retention_days > 0:  # Every ~60 minutes
                     purge_expired_location_history(db)
         except Exception:
             # Never crash the background task on transient DB errors

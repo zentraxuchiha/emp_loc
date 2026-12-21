@@ -22,7 +22,6 @@ def list_alerts(
     admin: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    scan_stale_locations(db, admin.org_id)
     stmt = select(Alert).where(Alert.org_id == admin.org_id)
     if status_filter:
         stmt = stmt.where(Alert.status == status_filter)
