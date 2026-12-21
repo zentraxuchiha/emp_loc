@@ -266,7 +266,11 @@ def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session 
     stale_cutoff = now - timedelta(seconds=settings.stale_location_seconds)
 
     employees = db.scalars(
-        select(User).where(User.org_id == admin.org_id, User.role == UserRole.EMPLOYEE.value)
+        select(User).where(
+            User.org_id == admin.org_id,
+            User.role == UserRole.EMPLOYEE.value,
+            User.is_active.is_(True),
+        )
     ).all()
 
     snapshots: list[LiveEmployeeSnapshot] = []

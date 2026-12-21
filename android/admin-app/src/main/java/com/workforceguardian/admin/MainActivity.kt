@@ -589,6 +589,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             }.onSuccess {
                                 Toast.makeText(context, "${emp.fullName} revoked", Toast.LENGTH_SHORT).show()
                                 selectedEmployee = null
+                                selectedHistory = emptyList()
+                                employees = employees.filterNot { it.userId == emp.userId }
                                 refreshAll()
                             }.onFailure { err ->
                                 Toast.makeText(context, "Revoke failed: ${err.message}", Toast.LENGTH_LONG).show()

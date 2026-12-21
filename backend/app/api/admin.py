@@ -49,15 +49,13 @@ def get_dashboard(admin: AuthContext = Depends(require_admin), db: Session = Dep
     day_ago = now - timedelta(hours=24)
 
     total_emp = db.scalar(
-        select(func.count(User.id)).where(User.org_id == admin.org_id, User.role == UserRole.EMPLOYEE.value)
-    ) or 0
-    active_emp = db.scalar(
         select(func.count(User.id)).where(
             User.org_id == admin.org_id,
             User.role == UserRole.EMPLOYEE.value,
             User.is_active.is_(True),
         )
     ) or 0
+    active_emp = total_emp
 
     active_shifts = db.scalars(
         select(Shift).where(Shift.org_id == admin.org_id, Shift.status == ShiftStatus.ACTIVE.value)
