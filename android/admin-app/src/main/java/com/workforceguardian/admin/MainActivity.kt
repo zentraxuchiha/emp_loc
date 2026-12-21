@@ -372,16 +372,16 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 ) { Text("Add Sample Geofence") }
 
                 Spacer(Modifier.height(8.dp))
-                Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
-                auditLogs.take(6).forEach { log ->
-                    Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center
                 ) {
                     DeveloperCreditFooter()
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
+                auditLogs.take(6).forEach { log ->
+                    Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
