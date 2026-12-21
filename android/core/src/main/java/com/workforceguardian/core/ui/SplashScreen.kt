@@ -86,3 +86,27 @@ fun WorkforceSplashScreen(appSubtitle: String) {
         }
     }
 }
+
+@Composable
+fun DeveloperCreditFooter() {
+    Column(
+        modifier = Modifier
+            .padding(top = 12.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "Developed by \"SOUMYA BISWAS\"",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = "West Bengal - 743401",
+            color = GuardianTeal,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
+        )
+    }
+}

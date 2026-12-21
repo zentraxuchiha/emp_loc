@@ -77,6 +77,7 @@ import com.workforceguardian.core.network.WorkforceApi
 import com.workforceguardian.core.ui.StatusLiveGreen
 import com.workforceguardian.core.ui.StatusRiskRed
 import com.workforceguardian.core.ui.StatusStaleAmber
+import com.workforceguardian.core.ui.DeveloperCreditFooter
 import com.workforceguardian.core.ui.WorkforceGuardianTheme
 import com.workforceguardian.core.ui.WorkforceSplashScreen
 import kotlinx.coroutines.launch
@@ -291,6 +292,13 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
                 auditLogs.take(6).forEach { log ->
                     Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
                 }
             }
 

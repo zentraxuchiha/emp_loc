@@ -72,6 +72,7 @@ import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
 import com.workforceguardian.core.ui.StatusLiveGreen
 import com.workforceguardian.core.ui.StatusRiskRed
+import com.workforceguardian.core.ui.DeveloperCreditFooter
 import com.workforceguardian.core.ui.WorkforceGuardianTheme
 import com.workforceguardian.core.ui.WorkforceSplashScreen
 import com.workforceguardian.employee.tracking.LocationTrackingService
@@ -463,6 +464,13 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 ) {
                     Text("End Shift & Stop Tracking")
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
                 }
             }
 
