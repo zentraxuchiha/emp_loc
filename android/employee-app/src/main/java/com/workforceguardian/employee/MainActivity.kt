@@ -331,7 +331,28 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { results ->
+        val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            DeviceDiagnosticsHelper.collect(context).fineLocationGranted
+        if (fineGranted && !activeShiftId.isNullOrBlank() && !trackingState.isTracking) {
+            LocationTrackingService.start(context)
+        }
+    }
+
+    // Automatically request location + notification permissions on first open
+    LaunchedEffect(Unit) {
+        val diag = DeviceDiagnosticsHelper.collect(context)
+        if (!diag.fineLocationGranted) {
+            val perms = mutableListOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permLauncher.launch(perms.toTypedArray())
+        }
+    }
 
     LaunchedEffect(trackingState.isRevoked) {
         if (trackingState.isRevoked) {
