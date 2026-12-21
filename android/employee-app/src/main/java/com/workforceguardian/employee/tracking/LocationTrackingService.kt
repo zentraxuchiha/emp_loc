@@ -1,6 +1,7 @@
 package com.workforceguardian.employee.tracking
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,6 +15,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -104,6 +106,10 @@ class LocationTrackingService : Service() {
                     }
                 }
                 fusedClient?.requestLocationUpdates(request, fusedCallback!!, Looper.getMainLooper())
+                // Immediately send last known location so status flips to TRACKING right away
+                fusedClient?.lastLocation?.addOnSuccessListener { loc ->
+                    if (loc != null) handleLocation(loc, "fused")
+                }
                 _state.value = _state.value.copy(isTracking = true, providerMode = "fused_play_services", lastError = null)
                 return
             } catch (e: Exception) {
@@ -262,6 +268,29 @@ class LocationTrackingService : Service() {
         _state.value = TrackingRuntimeState(isTracking = false, providerMode = "stopped", lastSyncTime = tokenStore.lastSyncIso)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // If user swipes the app away from Recents during an active shift,
+        // schedule a foreground-service restart so tracking continues reliably.
+        if (!tokenStore.activeShiftId.isNullOrBlank()) {
+            val restartIntent = Intent(applicationContext, LocationTrackingService::class.java).apply {
+                action = ACTION_START
+            }
+            val pending = PendingIntent.getForegroundService(
+                applicationContext,
+                4102,
+                restartIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+            )
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.set(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + 2_000L,
+                pending
+            )
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
