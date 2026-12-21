@@ -1,6 +1,10 @@
 package com.workforceguardian.core.network
 
+import com.google.gson.Gson
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -94,12 +98,20 @@ interface WorkforceApi {
     suspend fun listAuditLogs(): List<AuditLogResponse>
 
     companion object {
+        private val refreshLock = Any()
+
         fun create(tokenStore: TokenStore): WorkforceApi {
             val baseUrl = tokenStore.baseUrl.trimEnd('/') + "/"
+            val gson = Gson()
+            val plainClient = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
+                .build()
+
             val okHttp = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
+                .writeTimeout(25, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
                     val original = chain.request()
                     val path = original.url.encodedPath
@@ -112,6 +124,52 @@ interface WorkforceApi {
                         builder.header("Authorization", "Bearer $token")
                     }
                     chain.proceed(builder.build())
+                }
+                .authenticator { _, response ->
+                    val path = response.request.url.encodedPath
+                    if (path.endsWith("/auth/login") ||
+                        path.endsWith("/auth/register-invite") ||
+                        path.endsWith("/auth/refresh")
+                    ) {
+                        return@authenticator null
+                    }
+                    // Prevent infinite retry loops
+                    if (response.request.header("X-Token-Refreshed") == "true") {
+                        return@authenticator null
+                    }
+                    synchronized(refreshLock) {
+                        val currentToken = tokenStore.accessToken
+                        val reqAuth = response.request.header("Authorization")
+                        if (!currentToken.isNullOrBlank() && reqAuth != "Bearer $currentToken") {
+                            return@authenticator response.request.newBuilder()
+                                .header("Authorization", "Bearer $currentToken")
+                                .header("X-Token-Refreshed", "true")
+                                .build()
+                        }
+
+                        val rawRefresh = tokenStore.refreshToken ?: return@authenticator null
+                        val bodyJson = gson.toJson(RefreshRequest(rawRefresh))
+                        val refreshReq = Request.Builder()
+                            .url("${baseUrl}api/v1/auth/refresh")
+                            .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                            .build()
+
+                        runCatching {
+                            plainClient.newCall(refreshReq).execute().use { res ->
+                                if (!res.isSuccessful) {
+                                    tokenStore.clearSession()
+                                    return@authenticator null
+                                }
+                                val bodyStr = res.body?.string() ?: return@authenticator null
+                                val tokens = gson.fromJson(bodyStr, TokenResponse::class.java)
+                                tokenStore.saveSession(tokens)
+                                return@authenticator response.request.newBuilder()
+                                    .header("Authorization", "Bearer ${tokens.accessToken}")
+                                    .header("X-Token-Refreshed", "true")
+                                    .build()
+                            }
+                        }.getOrNull()
+                    }
                 }
                 .build()
 

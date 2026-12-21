@@ -177,11 +177,17 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var search by remember { mutableStateOf("") }
     var filterStatus by remember { mutableStateOf("all") }
     var showInviteDialog by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
     fun refreshAll() {
         scope.launch {
+            loadError = null
             runCatching { stats = api.getDashboard() }
+                .onFailure { err ->
+                    loadError = err.message ?: "Failed to load dashboard"
+                    if (!tokenStore.isLoggedIn) onLogout()
+                }
             runCatching { employees = api.getLiveEmployees() }
             runCatching { geofences = api.listGeofences() }
             runCatching { alerts = api.listAlerts() }
@@ -233,7 +239,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         StatCard("Open Alerts", s.openAlerts.toString(), Modifier.weight(1f))
                         StatCard("Risk Events 24h", s.highRiskEvents24h.toString(), Modifier.weight(1f))
                     }
-                } ?: Text("Loading dashboard metrics...")
+                } ?: Text(loadError ?: "Loading dashboard metrics...", color = if (loadError != null) StatusRiskRed else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
                 Text("Geofences (${geofences.size})", style = MaterialTheme.typography.titleMedium)
                 geofences.forEach { f ->
