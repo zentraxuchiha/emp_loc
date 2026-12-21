@@ -119,10 +119,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     var consentChecked by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null
-    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-        modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
         topBar = { TopAppBar(title = { Text("Workforce Guardian — Employee") }) }
     ) { padding ->
         Column(
