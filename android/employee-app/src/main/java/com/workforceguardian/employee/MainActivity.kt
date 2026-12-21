@@ -330,18 +330,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text("KarmDrishti")
-                        if (tab == 0) {
-                            Text(
-                                text = "Developed by \"SOUMYA BISWAS\" • West Bengal - 743401",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                },
+                title = { Text("KarmDrishti") },
                 actions = {
                     TextButton(onClick = {
                         LocationTrackingService.stop(context)
@@ -389,6 +378,12 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Hello, ${tokenStore.userName ?: "Employee"}", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
+                }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(

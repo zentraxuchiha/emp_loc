@@ -219,18 +219,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(if (tab == 0) "Admin" else "KarmDrishti Admin")
-                        if (tab == 0) {
-                            Text(
-                                text = "Developed by \"SOUMYA BISWAS\" • West Bengal - 743401",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                },
+                title = { Text(if (tab == 0) "Admin" else "KarmDrishti Admin") },
                 actions = {
                     IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
                     TextButton(onClick = onLogout) { Text("Sign Out") }
@@ -256,6 +245,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Workforce Overview", style = MaterialTheme.typography.titleLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    DeveloperCreditFooter()
+                }
                 stats?.let { s ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard("Total", s.totalEmployees.toString(), Modifier.weight(1f))
