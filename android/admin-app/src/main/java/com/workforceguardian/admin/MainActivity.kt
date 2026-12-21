@@ -127,13 +127,6 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
         ) {
             Text("Administrator Sign In", style = MaterialTheme.typography.headlineSmall)
             OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("Backend URL") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Admin Email") },
@@ -154,7 +147,6 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                 onClick = {
                     scope.launch {
                         runCatching {
-                            tokenStore.baseUrl = serverUrl
                             val api = WorkforceApi.create(tokenStore)
                             val tokens = api.login(LoginRequest(email.trim(), password))
                             tokenStore.saveSession(tokens)

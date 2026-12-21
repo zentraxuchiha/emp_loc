@@ -9,8 +9,8 @@ class TokenStore(context: Context) {
         context.getSharedPreferences("wg_session_prefs", Context.MODE_PRIVATE)
 
     var baseUrl: String
-        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
-        set(value) = prefs.edit().putString(KEY_BASE_URL, value.trimEnd('/')).apply()
+        get() = DEFAULT_BASE_URL
+        set(_) { /* Locked to permanent production server address */ }
 
     var accessToken: String?
         get() = prefs.getString(KEY_ACCESS_TOKEN, null)
@@ -84,8 +84,8 @@ class TokenStore(context: Context) {
         get() = !accessToken.isNullOrBlank() && !userId.isNullOrBlank()
 
     companion object {
-        // Default points to Android emulator loopback to host FastAPI server
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:8000"
+        // Default points to the live deployed Workforce Guardian backend on Render
+        const val DEFAULT_BASE_URL = "https://workforce-guardian-api.onrender.com"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_ACCESS_TOKEN = "access_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"

@@ -128,13 +128,6 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("Server URL (HTTPS in production)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
             if (isRegisterMode) {
                 OutlinedTextField(
                     value = inviteToken,
@@ -177,7 +170,6 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                 onClick = {
                     scope.launch {
                         runCatching {
-                            tokenStore.baseUrl = serverUrl
                             val api = WorkforceApi.create(tokenStore)
                             val diag = DeviceDiagnosticsHelper.collect(context)
                             val fp = tokenStore.getOrCreateDeviceFingerprint()
