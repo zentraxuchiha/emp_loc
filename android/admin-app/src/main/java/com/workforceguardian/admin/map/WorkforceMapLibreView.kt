@@ -1,5 +1,9 @@
 package com.workforceguardian.admin.map
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -10,87 +14,95 @@ import com.workforceguardian.core.network.GeofenceResponse
 import com.workforceguardian.core.network.LiveEmployeeSnapshot
 import com.workforceguardian.core.network.LocationPingResponse
 import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.Icon
+import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.LineLayer
-import org.maplibre.android.style.layers.PropertyFactory.circleColor
-import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
-import org.maplibre.android.style.layers.PropertyFactory.circleRadius
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
-import org.maplibre.android.style.layers.PropertyFactory.lineColor
-import org.maplibre.android.style.layers.PropertyFactory.lineWidth
-import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
-import org.maplibre.android.style.layers.PropertyFactory.textColor
-import org.maplibre.android.style.layers.PropertyFactory.textField
-import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
-import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
-import org.maplibre.android.style.layers.PropertyFactory.textOffset
-import org.maplibre.android.style.layers.PropertyFactory.textSize
-import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.Feature
-import org.maplibre.geojson.FeatureCollection
-import org.maplibre.geojson.LineString
-import org.maplibre.geojson.Point
 
 // Free, open-source MapLibre vector style from OpenFreeMap (no API key or Google Maps billing)
 private const val FREE_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
-private fun buildEmployeeFeatures(employees: List<LiveEmployeeSnapshot>): FeatureCollection {
-    val features = employees.mapNotNull { emp ->
-        val lat = emp.latitude ?: return@mapNotNull null
-        val lon = emp.longitude ?: return@mapNotNull null
-        Feature.fromGeometry(Point.fromLngLat(lon, lat)).apply {
-            addStringProperty("user_id", emp.userId)
-            addStringProperty("name", emp.fullName)
-            addStringProperty("status", emp.trackingStatus)
-            addStringProperty("battery", "${emp.batteryPercent ?: "?"}%")
-            addStringProperty(
-                "label",
-                "${emp.fullName} (${emp.batteryPercent ?: "?"}%)"
-            )
-        }
+private fun createPinIcon(context: android.content.Context, fillColor: Int): Icon {
+    val size = 84
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = size / 2f
+    val cy = size / 2f
+
+    // Translucent accuracy halo
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(60, Color.red(fillColor), Color.green(fillColor), Color.blue(fillColor))
+        style = Paint.Style.FILL
     }
-    return FeatureCollection.fromFeatures(features)
+    canvas.drawCircle(cx, cy, size * 0.46f, halo)
+
+    // White border ring
+    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, size * 0.28f, border)
+
+    // Inner status dot
+    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, size * 0.21f, dot)
+
+    return IconFactory.getInstance(context).fromBitmap(bitmap)
 }
 
-private fun buildGeofenceFeatures(geofences: List<GeofenceResponse>): FeatureCollection {
-    val features = geofences.mapNotNull { f ->
-        val lat = f.centerLat ?: return@mapNotNull null
-        val lon = f.centerLon ?: return@mapNotNull null
-        Feature.fromGeometry(Point.fromLngLat(lon, lat))
-    }
-    return FeatureCollection.fromFeatures(features)
-}
-
-private fun buildRouteFeatures(routeHistory: List<LocationPingResponse>): FeatureCollection {
-    val pts = routeHistory.map { Point.fromLngLat(it.longitude, it.latitude) }
-    return if (pts.size >= 2) {
-        FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pts)))
-    } else {
-        FeatureCollection.fromFeatures(emptyArray())
-    }
-}
-
-private fun pushDataToStyle(
-    style: Style,
+@Suppress("DEPRECATION")
+private fun syncMapAnnotations(
+    context: android.content.Context,
+    map: MapLibreMap,
     employees: List<LiveEmployeeSnapshot>,
-    geofences: List<GeofenceResponse>,
-    routeHistory: List<LocationPingResponse>
+    routeHistory: List<LocationPingResponse>,
+    markerEmployeeMap: MutableMap<Long, LiveEmployeeSnapshot>
 ) {
-    style.getSourceAs<GeoJsonSource>("employees-source")
-        ?.setGeoJson(buildEmployeeFeatures(employees))
-    style.getSourceAs<GeoJsonSource>("geofence-source")
-        ?.setGeoJson(buildGeofenceFeatures(geofences))
-    style.getSourceAs<GeoJsonSource>("route-source")
-        ?.setGeoJson(buildRouteFeatures(routeHistory))
+    map.clear()
+    markerEmployeeMap.clear()
+
+    val trackingIcon = createPinIcon(context, Color.parseColor("#16A34A"))
+    val staleIcon = createPinIcon(context, Color.parseColor("#D97706"))
+    val idleIcon = createPinIcon(context, Color.parseColor("#0F766E"))
+
+    for (emp in employees) {
+        val lat = emp.latitude ?: continue
+        val lon = emp.longitude ?: continue
+        val icon = when (emp.trackingStatus) {
+            "tracking" -> trackingIcon
+            "stale" -> staleIcon
+            else -> idleIcon
+        }
+        val marker = map.addMarker(
+            MarkerOptions()
+                .position(LatLng(lat, lon))
+                .title(emp.fullName)
+                .snippet("${emp.trackingStatus.uppercase()} • Battery ${emp.batteryPercent ?: "?"}% • ±${emp.accuracyMeters?.toInt() ?: "?"}m")
+                .icon(icon)
+        )
+        markerEmployeeMap[marker.id] = emp
+    }
+
+    if (routeHistory.size >= 2) {
+        val pts = routeHistory.map { LatLng(it.latitude, it.longitude) }
+        map.addPolyline(
+            PolylineOptions()
+                .addAll(pts)
+                .color(Color.parseColor("#2563EB"))
+                .width(4f)
+        )
+    }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 fun WorkforceMapLibreView(
     employees: List<LiveEmployeeSnapshot>,
@@ -106,6 +118,7 @@ fun WorkforceMapLibreView(
     }
     val mapView = remember { MapView(context) }
     val hasAutoCentered = remember { mutableListOf(false) }
+    val markerEmployeeMap = remember { mutableMapOf<Long, LiveEmployeeSnapshot>() }
 
     DisposableEffect(Unit) {
         mapView.onStart()
@@ -122,76 +135,13 @@ fun WorkforceMapLibreView(
         factory = {
             mapView.apply {
                 getMapAsync { map ->
-                    map.addOnMapClickListener { latLng ->
-                        val screenPt = map.projection.toScreenLocation(latLng)
-                        val hit = map.queryRenderedFeatures(screenPt, "employees-layer")
-                        val userId = hit.firstOrNull()?.getStringProperty("user_id")
-                        if (userId != null) {
-                            employees.firstOrNull { it.userId == userId }?.let(onEmployeeClick)
-                            true
-                        } else {
-                            false
-                        }
+                    map.setOnMarkerClickListener { marker ->
+                        marker.showInfoWindow(map, mapView)
+                        markerEmployeeMap[marker.id]?.let(onEmployeeClick)
+                        true
                     }
-
-                    map.setStyle(Style.Builder().fromUri(FREE_MAP_STYLE_URL)) { style ->
-                        // Add sources WITH initial live data so markers appear immediately
-                        style.addSource(GeoJsonSource("employees-source", buildEmployeeFeatures(employees)))
-                        style.addSource(GeoJsonSource("route-source", buildRouteFeatures(routeHistory)))
-                        style.addSource(GeoJsonSource("geofence-source", buildGeofenceFeatures(geofences)))
-
-                        style.addLayer(
-                            CircleLayer("geofence-layer", "geofence-source").withProperties(
-                                circleColor("#0F766E"),
-                                circleOpacity(0.18f),
-                                circleRadius(26f),
-                                circleStrokeColor("#0F766E"),
-                                circleStrokeWidth(2f)
-                            )
-                        )
-                        style.addLayer(
-                            LineLayer("route-layer", "route-source").withProperties(
-                                lineColor("#2563EB"),
-                                lineWidth(3.5f)
-                            )
-                        )
-                        // Subtle accuracy halo behind the employee pin
-                        style.addLayer(
-                            CircleLayer("employees-halo-layer", "employees-source").withProperties(
-                                circleColor("#16A34A"),
-                                circleOpacity(0.22f),
-                                circleRadius(20f)
-                            )
-                        )
-                        // Crisp employee dot (green = tracking, amber = stale, gray = idle)
-                        style.addLayer(
-                            CircleLayer("employees-layer", "employees-source").withProperties(
-                                circleColor(
-                                    Expression.match(
-                                        Expression.get("status"),
-                                        Expression.literal("tracking"), Expression.color(0xFF16A34A.toInt()),
-                                        Expression.literal("stale"), Expression.color(0xFFD97706.toInt()),
-                                        Expression.color(0xFF0F766E.toInt())
-                                    )
-                                ),
-                                circleRadius(9f),
-                                circleStrokeColor("#FFFFFF"),
-                                circleStrokeWidth(3f)
-                            )
-                        )
-                        // Visible employee name + battery label above dot
-                        style.addLayer(
-                            SymbolLayer("employees-label-layer", "employees-source").withProperties(
-                                textField(Expression.get("label")),
-                                textSize(12.5f),
-                                textColor("#0F172A"),
-                                textHaloColor("#FFFFFF"),
-                                textHaloWidth(2f),
-                                textOffset(arrayOf(0f, -1.8f)),
-                                textAllowOverlap(true)
-                            )
-                        )
-
+                    map.setStyle(Style.Builder().fromUri(FREE_MAP_STYLE_URL)) {
+                        syncMapAnnotations(context, map, employees, routeHistory, markerEmployeeMap)
                         val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
                         val target = if (firstWithCoords != null) {
                             hasAutoCentered[0] = true
@@ -209,18 +159,15 @@ fun WorkforceMapLibreView(
         },
         update = { mv ->
             mv.getMapAsync { map ->
-                val style = map.style ?: return@getMapAsync
-                if (style.isFullyLoaded) {
-                    pushDataToStyle(style, employees, geofences, routeHistory)
-                    if (!hasAutoCentered[0]) {
-                        val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
-                        if (firstWithCoords != null) {
-                            hasAutoCentered[0] = true
-                            map.cameraPosition = CameraPosition.Builder()
-                                .target(LatLng(firstWithCoords.latitude!!, firstWithCoords.longitude!!))
-                                .zoom(14.5)
-                                .build()
-                        }
+                syncMapAnnotations(context, map, employees, routeHistory, markerEmployeeMap)
+                if (!hasAutoCentered[0]) {
+                    val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
+                    if (firstWithCoords != null) {
+                        hasAutoCentered[0] = true
+                        map.cameraPosition = CameraPosition.Builder()
+                            .target(LatLng(firstWithCoords.latitude!!, firstWithCoords.longitude!!))
+                            .zoom(14.5)
+                            .build()
                     }
                 }
             }
