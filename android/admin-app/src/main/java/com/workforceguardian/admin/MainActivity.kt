@@ -330,15 +330,6 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     matchesSearch && matchesStatus
                 }
                 Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { showInviteDialog = true }
-                    ) {
-                        Icon(Icons.Default.PersonAdd, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 4.dp))
-                        Text("Invite Employee (Generate Token)")
-                    }
-                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = search,
                         onValueChange = { search = it },
