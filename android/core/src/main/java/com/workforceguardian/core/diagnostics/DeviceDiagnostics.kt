@@ -28,7 +28,8 @@ data class DiagnosticsSnapshot(
     val batteryPercent: Int?,
     val isCharging: Boolean?,
     val networkType: String,
-    val isRootedIndicator: Boolean
+    val isRootedIndicator: Boolean,
+    val developerOptionsEnabled: Boolean
 )
 
 data class OemGuidance(
@@ -73,6 +74,14 @@ object DeviceDiagnosticsHelper {
                 status == BatteryManager.BATTERY_STATUS_FULL
             )
 
+        val devModeEnabled = runCatching {
+            Settings.Global.getInt(
+                context.contentResolver,
+                Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+                0
+            ) != 0
+        }.getOrDefault(false)
+
         return DiagnosticsSnapshot(
             manufacturer = Build.MANUFACTURER ?: "Unknown",
             model = Build.MODEL ?: "Unknown",
@@ -85,7 +94,8 @@ object DeviceDiagnosticsHelper {
             batteryPercent = batteryPct,
             isCharging = isCharging,
             networkType = readNetworkType(context),
-            isRootedIndicator = hasRootIndicators()
+            isRootedIndicator = hasRootIndicators(),
+            developerOptionsEnabled = devModeEnabled
         )
     }
 
@@ -209,6 +219,13 @@ object DeviceDiagnosticsHelper {
 
     fun openBatteryOptimizationSettings(context: Context) {
         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure { openAppSettings(context) }
+    }
+
+    fun openDeveloperOptionsSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }.onFailure { openAppSettings(context) }

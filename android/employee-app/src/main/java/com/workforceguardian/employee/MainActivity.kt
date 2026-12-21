@@ -266,7 +266,9 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             tokenStore.activeShiftId = shift?.id
             if (shift != null && !trackingState.isTracking) {
                 val diag = DeviceDiagnosticsHelper.collect(context)
-                if (diag.fineLocationGranted) {
+                if (diag.developerOptionsEnabled) {
+                    statusBanner = "Developer Options is enabled. Turn it off in Settings to resume tracking."
+                } else if (diag.fineLocationGranted) {
                     LocationTrackingService.start(context)
                 }
             }
@@ -370,6 +372,12 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     enabled = activeShiftId == null,
                     onClick = {
+                        val diagCheck = DeviceDiagnosticsHelper.collect(context)
+                        if (diagCheck.developerOptionsEnabled) {
+                            statusBanner = "Developer Options is enabled. Disable Developer Options in Settings before starting your shift."
+                            DeviceDiagnosticsHelper.openDeveloperOptionsSettings(context)
+                            return@Button
+                        }
                         val perms = mutableListOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
                             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -440,6 +448,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             Text("Fine Location Permission: ${if (diag.fineLocationGranted) "Granted" else "MISSING"}")
                             Text("Background Permission: ${if (diag.backgroundLocationGranted) "Granted" else "MISSING"}")
                             Text("Battery Optimization Ignored: ${if (diag.batteryOptimizationIgnored) "Yes" else "No (may delay updates)"}")
+                            Text(
+                                "Developer Options: ${if (diag.developerOptionsEnabled) "ON (must be turned OFF)" else "OFF (OK)"}",
+                                color = if (diag.developerOptionsEnabled) StatusRiskRed else StatusLiveGreen
+                            )
                             Text("Battery: ${diag.batteryPercent ?: "N/A"}% ${if (diag.isCharging == true) "(Charging)" else ""}")
                             Text("Network: ${diag.networkType}")
                         }

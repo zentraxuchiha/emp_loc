@@ -199,10 +199,8 @@ def test_shift_gated_location_ingestion_geofence_integrity_and_retention(client,
     )
     assert batch.status_code == 201, batch.text
     pings = batch.json()
-    assert len(pings) == 3
-    assert pings[2]["integrity_score"] >= 70
-    assert "mock_location_indicator" in pings[2]["integrity_flags"]
-    assert "teleportation_detected" in pings[2]["integrity_flags"]
+    # Mock ping is strictly rejected and never stored; only 2 legitimate pings remain
+    assert len(pings) == 2
 
     # Check admin dashboard, live list, alerts, integrity events, audit logs
     dash = client.get("/api/v1/admin/dashboard", headers=admin_hdr)
@@ -213,7 +211,7 @@ def test_shift_gated_location_ingestion_geofence_integrity_and_retention(client,
     live = client.get("/api/v1/locations/live", headers=admin_hdr)
     assert live.status_code == 200
     assert live.json()[0]["tracking_status"] == "tracking"
-    assert live.json()[0]["battery_percent"] == 83
+    assert live.json()[0]["battery_percent"] == 84
 
     alerts = client.get("/api/v1/alerts", headers=admin_hdr)
     assert alerts.status_code == 200

@@ -105,6 +105,31 @@ async def ingest_location_batch(
     emitted_alerts: list[dict] = []
 
     for item in sorted(payload.pings, key=lambda p: p.recorded_at):
+        # Strictly reject mock locations server-side: never store or plot on live map
+        if item.is_mock_location or item.provider.lower() == "mock":
+            db.add(
+                IntegrityEvent(
+                    org_id=auth.org_id,
+                    user_id=auth.user.id,
+                    device_id=device_id,
+                    risk_score=100,
+                    signals=["mock_location_rejected"],
+                    details={"provider": item.provider, "lat": item.latitude, "lon": item.longitude},
+                )
+            )
+            create_alert(
+                db,
+                org_id=auth.org_id,
+                user_id=auth.user.id,
+                device_id=device_id,
+                alert_type=AlertType.INTEGRITY_RISK.value,
+                severity=AlertSeverity.CRITICAL.value,
+                title=f"Mock location rejected: {auth.user.full_name}",
+                message=f"A mock location fix from {auth.user.full_name} was rejected and ignored.",
+                metadata_json={"provider": item.provider},
+            )
+            continue
+
         play_note = None
         if settings.google_play_integrity_enabled:
             play_note = "token_present" if item.play_integrity_token else "token_missing"
@@ -202,6 +227,9 @@ async def ingest_location_batch(
         stored_pings.append(ping)
 
     db.commit()
+
+    if not stored_pings:
+        return []
 
     latest = stored_pings[-1]
     await ws_manager.broadcast(

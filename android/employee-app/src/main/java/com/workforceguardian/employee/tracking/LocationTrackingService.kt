@@ -144,11 +144,25 @@ class LocationTrackingService : Service() {
 
     private fun handleLocation(location: Location, providerName: String) {
         val diag = DeviceDiagnosticsHelper.collect(this)
+        if (diag.developerOptionsEnabled) {
+            _state.value = _state.value.copy(
+                isTracking = false,
+                lastError = "Developer Options is enabled. Turn off Developer Options to resume tracking."
+            )
+            return
+        }
+
         val isMock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             location.isMock
         } else {
             @Suppress("DEPRECATION")
             location.isFromMockProvider
+        }
+        if (isMock) {
+            _state.value = _state.value.copy(
+                lastError = "Mock location detected and rejected."
+            )
+            return
         }
         val recordedIso = Instant.ofEpochMilli(location.time).toString()
 
