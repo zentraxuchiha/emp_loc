@@ -264,6 +264,12 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         runCatching { api.getActiveShift() }.onSuccess { shift ->
             activeShiftId = shift?.id
             tokenStore.activeShiftId = shift?.id
+            if (shift != null && !trackingState.isTracking) {
+                val diag = DeviceDiagnosticsHelper.collect(context)
+                if (diag.fineLocationGranted) {
+                    LocationTrackingService.start(context)
+                }
+            }
         }.onFailure { err ->
             if (err is HttpException && err.code() == 403) {
                 val body = runCatching { err.response()?.errorBody()?.string() }.getOrDefault("")
