@@ -292,7 +292,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     onEmployeeClick = { emp ->
                         selectedEmployee = emp
                         scope.launch {
-                            runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                            runCatching { api.getLocationHistory(emp.userId) }
                                 .onSuccess {
                                     selectedHistory = it
                                     playbackIndex = (it.size - 1).coerceAtLeast(0)
@@ -350,7 +350,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     .clickable {
                                         selectedEmployee = emp
                                         scope.launch {
-                                            runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                                            runCatching { api.getLocationHistory(emp.userId) }
                                                 .onSuccess {
                                                     selectedHistory = it
                                                     playbackIndex = (it.size - 1).coerceAtLeast(0)
@@ -551,7 +551,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
                 if (selectedHistory.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text("30-Day Route Playback (${selectedHistory.size} points)", fontWeight = FontWeight.SemiBold)
+                    Text("Route Playback (${selectedHistory.size} points)", fontWeight = FontWeight.SemiBold)
                     Slider(
                         value = playbackIndex.toFloat(),
                         onValueChange = { playbackIndex = it.toInt().coerceIn(0, selectedHistory.lastIndex) },
@@ -560,22 +560,24 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     val pt = selectedHistory[playbackIndex.coerceIn(0, selectedHistory.lastIndex)]
                     Text("${pt.recordedAt.take(19)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)", style = MaterialTheme.typography.bodySmall)
                 }
-                emp.deviceId?.let { devId ->
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            scope.launch {
-                                runCatching {
-                                    api.revokeDevice(devId, DeviceRevokeRequest("Revoked by admin"))
-                                }.onSuccess {
-                                    selectedEmployee = null
-                                    refreshAll()
-                                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                api.revokeEmployee(emp.userId)
+                            }.onSuccess {
+                                Toast.makeText(context, "${emp.fullName} revoked", Toast.LENGTH_SHORT).show()
+                                selectedEmployee = null
+                                refreshAll()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Revoke failed: ${err.message}", Toast.LENGTH_LONG).show()
                             }
                         }
-                    ) { Text("Revoke Registered Device") }
-                }
+                    }
+                ) { Text("Revoke / Delete Employee") }
                 Spacer(Modifier.height(16.dp))
             }
         }

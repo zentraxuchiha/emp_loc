@@ -45,8 +45,10 @@ def get_current_auth(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token")
 
     user = db.get(User, payload["sub"])
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
     if user.org_id != payload["org_id"]:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tenant mismatch")
 
@@ -54,7 +56,7 @@ def get_current_auth(
     if device_id:
         device = db.get(Device, device_id)
         if device and device.is_revoked:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device has been revoked")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
 
     return AuthContext(
         user=user,

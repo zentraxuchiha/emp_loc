@@ -29,7 +29,7 @@ async def _background_maintenance_loop() -> None:
                 orgs = db.scalars(select(Organization).where(Organization.is_active.is_(True))).all()
                 for org in orgs:
                     scan_stale_locations(db, org.id)
-                if tick % 30 == 0:  # Every ~60 minutes
+                if tick % 30 == 0 and get_settings().location_retention_days > 0:  # Every ~60 minutes
                     purge_expired_location_history(db)
         except Exception:
             # Never crash the background task on transient DB errors

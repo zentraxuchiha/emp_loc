@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_client_ip, get_current_auth, require_admin
 from app.core.database import get_db
-from app.models.entities import AlertSeverity, AlertType, Device, RefreshToken
+from app.models.entities import AlertSeverity, AlertType, Device, RefreshToken, User
 from app.schemas.api import (
     DeviceDiagnosticsRequest,
     DeviceRegisterRequest,
@@ -180,6 +180,11 @@ def revoke_device(
     ).all()
     for rt in active_tokens:
         rt.revoked_at = now
+
+    # Also deactivate owner account so they immediately see "You are revoked"
+    owner = db.get(User, device.user_id)
+    if owner and owner.role != "admin":
+        owner.is_active = False
 
     record_audit_log(
         db,

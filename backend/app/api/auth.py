@@ -78,7 +78,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
 
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
@@ -100,7 +100,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             if device.is_revoked:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="This device has been revoked by an administrator",
+                    detail="You are revoked",
                 )
             device_id = device.id
 
@@ -216,12 +216,12 @@ def refresh_tokens(payload: RefreshRequest, db: Session = Depends(get_db)):
 
     user = db.get(User, stored.user_id)
     if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
 
     if stored.device_id:
         device = db.get(Device, stored.device_id)
         if device and device.is_revoked:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device revoked")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
 
     new_tokens = _issue_session_tokens(
         db,

@@ -19,6 +19,7 @@ from app.models.entities import (
     IntegrityEvent,
     Invitation,
     LocationPing,
+    RefreshToken,
     Shift,
     ShiftStatus,
     User,
@@ -189,6 +190,57 @@ def update_employee(
     db.commit()
     db.refresh(user)
     return UserSummary.model_validate(user)
+
+
+@router.delete("/employees/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_employee(
+    user_id: str,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user or user.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    if user.role == UserRole.ADMIN.value:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot revoke an admin account")
+
+    now = datetime.now(timezone.utc)
+    user.is_active = False
+
+    # Revoke all devices owned by this employee
+    devices = db.scalars(select(Device).where(Device.user_id == user.id)).all()
+    for d in devices:
+        d.is_revoked = True
+        d.revoked_reason = "Revoked by administrator"
+        d.revoked_at = now
+
+    # End any active shifts
+    shifts = db.scalars(
+        select(Shift).where(Shift.user_id == user.id, Shift.status == ShiftStatus.ACTIVE.value)
+    ).all()
+    for s in shifts:
+        s.status = ShiftStatus.ENDED.value
+        s.ended_at = now
+
+    # Revoke all refresh tokens
+    tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for rt in tokens:
+        rt.revoked_at = now
+
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="employee.revoke",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": user.email},
+    )
+    db.commit()
 
 
 @router.get("/devices", response_model=list[DeviceResponse])

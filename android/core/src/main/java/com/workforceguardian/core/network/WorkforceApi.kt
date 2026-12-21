@@ -67,7 +67,7 @@ interface WorkforceApi {
     @GET("api/v1/locations/history/{userId}")
     suspend fun getLocationHistory(
         @Path("userId") userId: String,
-        @Query("days") days: Int = 7
+        @Query("days") days: Int? = null
     ): List<LocationPingResponse>
 
     @GET("api/v1/geofences")
@@ -93,6 +93,9 @@ interface WorkforceApi {
 
     @POST("api/v1/admin/invitations")
     suspend fun createInvitation(@Body body: CreateInvitationRequest): InvitationResponse
+
+    @DELETE("api/v1/admin/employees/{userId}")
+    suspend fun revokeEmployee(@Path("userId") userId: String)
 
     @GET("api/v1/admin/audit-logs")
     suspend fun listAuditLogs(): List<AuditLogResponse>

@@ -251,15 +251,31 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ -> }
 
+    LaunchedEffect(trackingState.isRevoked) {
+        if (trackingState.isRevoked) {
+            activeShiftId = null
+            tokenStore.clearSession()
+            onLogout()
+        }
+    }
+
     LaunchedEffect(tab) {
         val api = WorkforceApi.create(tokenStore)
         runCatching { api.getActiveShift() }.onSuccess { shift ->
             activeShiftId = shift?.id
             tokenStore.activeShiftId = shift?.id
+        }.onFailure { err ->
+            if (err is HttpException && err.code() == 403) {
+                val body = runCatching { err.response()?.errorBody()?.string() }.getOrDefault("")
+                if (body?.contains("revoked", ignoreCase = true) == true) {
+                    LocationTrackingService.stop(context)
+                    statusBanner = "You are revoked"
+                }
+            }
         }
         if (tab == 2) {
             tokenStore.userId?.let { uid ->
-                runCatching { api.getLocationHistory(uid, days = 7) }
+                runCatching { api.getLocationHistory(uid) }
                     .onSuccess { history = it }
             }
         }
@@ -457,7 +473,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text("Recent Location History (Last 7 Days)", style = MaterialTheme.typography.titleLarge)
+                    Text("Location History", style = MaterialTheme.typography.titleLarge)
                 }
                 if (history.isEmpty()) {
                     item { Text("No recorded pings yet. Location pings are stored only during active shifts.") }
@@ -488,7 +504,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("• Tracking operates ONLY during an authorized active work shift that you explicitly start.")
                 Text("• A persistent visible notification remains shown while location tracking is active.")
                 Text("• Workforce Guardian never collects camera, microphone, contacts, SMS, call logs, or personal files.")
-                Text("• All location history is automatically deleted after 30 days.")
+                Text("• All location history is retained until deleted by your organization administrator.")
                 Text("• Integrity warnings (mock location, root indicators, teleportation) are treated as security signals, not absolute proof.")
                 Spacer(Modifier.height(8.dp))
                 Text("Support", style = MaterialTheme.typography.titleMedium)

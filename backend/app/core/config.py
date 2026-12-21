@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     location_rate_limit_requests: int = 30
     location_rate_limit_window_seconds: int = 60
 
-    location_retention_days: int = 30
+    # 0 = unlimited retention (no automatic deletion)
+    location_retention_days: int = 0
     stale_location_seconds: int = 180
     max_realistic_speed_mps: float = 55.0  # ~198 km/h
     max_clock_drift_seconds: int = 120

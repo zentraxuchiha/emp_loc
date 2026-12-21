@@ -47,7 +47,8 @@ data class TrackingRuntimeState(
     val lastLongitude: Double? = null,
     val lastAccuracyMeters: Float? = null,
     val lastSyncTime: String? = null,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val isRevoked: Boolean = false
 )
 
 class LocationTrackingService : Service() {
@@ -219,6 +220,23 @@ class LocationTrackingService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val accLabel = _state.value.lastAccuracyMeters?.let { "±${it.toInt()}m" } ?: "pending"
             nm.notify(NOTIFICATION_ID, buildNotification("Tracking active • Accuracy $accLabel"))
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 403) {
+                val errBody = runCatching { e.response()?.errorBody()?.string() }.getOrDefault("")
+                if (errBody?.contains("revoked", ignoreCase = true) == true) {
+                    tokenStore.clearSession()
+                    _state.value = TrackingRuntimeState(
+                        isTracking = false,
+                        providerMode = "revoked",
+                        lastError = "You are revoked",
+                        isRevoked = true
+                    )
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    return
+                }
+            }
+            _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): HTTP ${e.code()}")
         } catch (e: Exception) {
             _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): ${e.message}")
         }

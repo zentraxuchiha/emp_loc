@@ -315,9 +315,9 @@ def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session 
 @router.get("/history/{user_id}", response_model=list[LocationPingResponse])
 def get_location_history(
     user_id: str,
-    days: int = Query(default=7, ge=1, le=30),
+    days: int | None = Query(default=None, ge=1),
     shift_id: str | None = Query(default=None),
-    limit: int = Query(default=2000, ge=1, le=5000),
+    limit: int = Query(default=2000, ge=1, le=10000),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ):
@@ -328,12 +328,13 @@ def get_location_history(
     if not user or user.org_id != auth.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
 
-    since = datetime.now(timezone.utc) - timedelta(days=days)
     stmt = select(LocationPing).where(
         LocationPing.org_id == auth.org_id,
         LocationPing.user_id == user_id,
-        LocationPing.recorded_at >= since,
     )
+    if days is not None:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        stmt = stmt.where(LocationPing.recorded_at >= since)
     if shift_id:
         stmt = stmt.where(LocationPing.shift_id == shift_id)
     pings = db.scalars(stmt.order_by(LocationPing.recorded_at.asc()).limit(limit)).all()

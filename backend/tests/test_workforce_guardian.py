@@ -25,7 +25,7 @@ def test_health_endpoint(client):
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["retention_days"] == 30
+    assert body["retention_days"] == 0
 
 
 def test_invite_register_login_and_refresh_rotation(client, seeded_admin):

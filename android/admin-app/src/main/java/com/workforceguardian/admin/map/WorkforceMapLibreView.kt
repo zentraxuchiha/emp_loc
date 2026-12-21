@@ -119,6 +119,7 @@ fun WorkforceMapLibreView(
     val mapView = remember { MapView(context) }
     val hasAutoCentered = remember { mutableListOf(false) }
     val markerEmployeeMap = remember { mutableMapOf<Long, LiveEmployeeSnapshot>() }
+    val lastSignature = remember { mutableListOf("") }
 
     DisposableEffect(Unit) {
         mapView.onStart()
@@ -136,11 +137,13 @@ fun WorkforceMapLibreView(
             mapView.apply {
                 getMapAsync { map ->
                     map.setOnMarkerClickListener { marker ->
-                        marker.showInfoWindow(map, mapView)
+                        // Open anchored bottom sheet instead of floating info window
+                        // so details never detach while zooming or panning the map.
                         markerEmployeeMap[marker.id]?.let(onEmployeeClick)
                         true
                     }
                     map.setStyle(Style.Builder().fromUri(FREE_MAP_STYLE_URL)) {
+                        lastSignature[0] = employees.joinToString("|") { "${it.userId}:${it.latitude}:${it.longitude}:${it.trackingStatus}:${it.batteryPercent}" } + "#${routeHistory.size}"
                         syncMapAnnotations(context, map, employees, routeHistory, markerEmployeeMap)
                         val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
                         val target = if (firstWithCoords != null) {
@@ -159,7 +162,11 @@ fun WorkforceMapLibreView(
         },
         update = { mv ->
             mv.getMapAsync { map ->
-                syncMapAnnotations(context, map, employees, routeHistory, markerEmployeeMap)
+                val sig = employees.joinToString("|") { "${it.userId}:${it.latitude}:${it.longitude}:${it.trackingStatus}:${it.batteryPercent}" } + "#${routeHistory.size}"
+                if (sig != lastSignature[0]) {
+                    lastSignature[0] = sig
+                    syncMapAnnotations(context, map, employees, routeHistory, markerEmployeeMap)
+                }
                 if (!hasAutoCentered[0]) {
                     val firstWithCoords = employees.firstOrNull { it.latitude != null && it.longitude != null }
                     if (firstWithCoords != null) {
