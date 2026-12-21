@@ -1,0 +1,101 @@
+package com.workforceguardian.core.network
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.util.UUID
+
+class TokenStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("wg_session_prefs", Context.MODE_PRIVATE)
+
+    var baseUrl: String
+        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        set(value) = prefs.edit().putString(KEY_BASE_URL, value.trimEnd('/')).apply()
+
+    var accessToken: String?
+        get() = prefs.getString(KEY_ACCESS_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_ACCESS_TOKEN, value).apply()
+
+    var refreshToken: String?
+        get() = prefs.getString(KEY_REFRESH_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_REFRESH_TOKEN, value).apply()
+
+    var deviceId: String?
+        get() = prefs.getString(KEY_DEVICE_ID, null)
+        set(value) = prefs.edit().putString(KEY_DEVICE_ID, value).apply()
+
+    var userId: String?
+        get() = prefs.getString(KEY_USER_ID, null)
+        set(value) = prefs.edit().putString(KEY_USER_ID, value).apply()
+
+    var userName: String?
+        get() = prefs.getString(KEY_USER_NAME, null)
+        set(value) = prefs.edit().putString(KEY_USER_NAME, value).apply()
+
+    var userEmail: String?
+        get() = prefs.getString(KEY_USER_EMAIL, null)
+        set(value) = prefs.edit().putString(KEY_USER_EMAIL, value).apply()
+
+    var activeShiftId: String?
+        get() = prefs.getString(KEY_ACTIVE_SHIFT_ID, null)
+        set(value) = prefs.edit().putString(KEY_ACTIVE_SHIFT_ID, value).apply()
+
+    var lastSyncIso: String?
+        get() = prefs.getString(KEY_LAST_SYNC, null)
+        set(value) = prefs.edit().putString(KEY_LAST_SYNC, value).apply()
+
+    var consentAccepted: Boolean
+        get() = prefs.getBoolean(KEY_CONSENT_ACCEPTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_CONSENT_ACCEPTED, value).apply()
+
+    fun getOrCreateDeviceFingerprint(): String {
+        val existing = prefs.getString(KEY_DEVICE_FP, null)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "wg-${UUID.randomUUID()}"
+        prefs.edit().putString(KEY_DEVICE_FP, generated).apply()
+        return generated
+    }
+
+    fun saveSession(tokens: TokenResponse) {
+        prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, tokens.accessToken)
+            .putString(KEY_REFRESH_TOKEN, tokens.refreshToken)
+            .putString(KEY_USER_ID, tokens.user.id)
+            .putString(KEY_USER_NAME, tokens.user.fullName)
+            .putString(KEY_USER_EMAIL, tokens.user.email)
+            .apply()
+        if (!tokens.deviceId.isNullOrBlank()) {
+            deviceId = tokens.deviceId
+        }
+    }
+
+    fun clearSession() {
+        prefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_USER_ID)
+            .remove(KEY_USER_NAME)
+            .remove(KEY_USER_EMAIL)
+            .remove(KEY_ACTIVE_SHIFT_ID)
+            .apply()
+    }
+
+    val isLoggedIn: Boolean
+        get() = !accessToken.isNullOrBlank() && !userId.isNullOrBlank()
+
+    companion object {
+        // Default points to Android emulator loopback to host FastAPI server
+        const val DEFAULT_BASE_URL = "http://10.0.2.2:8000"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_REFRESH_TOKEN = "refresh_token"
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_DEVICE_FP = "device_fp"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_EMAIL = "user_email"
+        private const val KEY_ACTIVE_SHIFT_ID = "active_shift_id"
+        private const val KEY_LAST_SYNC = "last_sync"
+        private const val KEY_CONSENT_ACCEPTED = "consent_accepted"
+    }
+}

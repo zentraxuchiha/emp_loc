@@ -1,0 +1,577 @@
+package com.workforceguardian.admin
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.workforceguardian.admin.map.WorkforceMapLibreView
+import com.workforceguardian.core.network.AlertResponse
+import com.workforceguardian.core.network.AuditLogResponse
+import com.workforceguardian.core.network.CreateInvitationRequest
+import com.workforceguardian.core.network.DashboardStatsResponse
+import com.workforceguardian.core.network.DeviceRevokeRequest
+import com.workforceguardian.core.network.GeofenceCreateRequest
+import com.workforceguardian.core.network.GeofenceResponse
+import com.workforceguardian.core.network.InvitationResponse
+import com.workforceguardian.core.network.LiveEmployeeSnapshot
+import com.workforceguardian.core.network.LocationPingResponse
+import com.workforceguardian.core.network.LoginRequest
+import com.workforceguardian.core.network.TokenStore
+import com.workforceguardian.core.network.WorkforceApi
+import com.workforceguardian.core.ui.StatusLiveGreen
+import com.workforceguardian.core.ui.StatusRiskRed
+import com.workforceguardian.core.ui.StatusStaleAmber
+import com.workforceguardian.core.ui.WorkforceGuardianTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val tokenStore = TokenStore(this)
+        setContent {
+            WorkforceGuardianTheme {
+                AdminAppRoot(tokenStore = tokenStore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminAppRoot(tokenStore: TokenStore) {
+    var loggedIn by remember { mutableStateOf(tokenStore.isLoggedIn) }
+    if (!loggedIn) {
+        AdminLoginScreen(tokenStore = tokenStore, onLogin = { loggedIn = true })
+    } else {
+        AdminMainScreen(
+            tokenStore = tokenStore,
+            onLogout = {
+                tokenStore.clearSession()
+                loggedIn = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var serverUrl by remember { mutableStateOf(tokenStore.baseUrl) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Workforce Guardian — Admin") }) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Administrator Sign In", style = MaterialTheme.typography.headlineSmall)
+            OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                label = { Text("Backend URL") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Admin Email") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            error?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        runCatching {
+                            tokenStore.baseUrl = serverUrl
+                            val api = WorkforceApi.create(tokenStore)
+                            val tokens = api.login(LoginRequest(email.trim(), password))
+                            tokenStore.saveSession(tokens)
+                        }.onSuccess { onLogin() }
+                            .onFailure { error = it.message ?: "Login failed" }
+                    }
+                }
+            ) { Text("Sign In") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val api = remember(tokenStore.baseUrl) { WorkforceApi.create(tokenStore) }
+
+    var tab by remember { mutableIntStateOf(0) }
+    var stats by remember { mutableStateOf<DashboardStatsResponse?>(null) }
+    var employees by remember { mutableStateOf<List<LiveEmployeeSnapshot>>(emptyList()) }
+    var geofences by remember { mutableStateOf<List<GeofenceResponse>>(emptyList()) }
+    var alerts by remember { mutableStateOf<List<AlertResponse>>(emptyList()) }
+    var auditLogs by remember { mutableStateOf<List<AuditLogResponse>>(emptyList()) }
+    var selectedEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
+    var selectedHistory by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var playbackIndex by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf("") }
+    var filterStatus by remember { mutableStateOf("all") }
+    var showInviteDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun refreshAll() {
+        scope.launch {
+            runCatching { stats = api.getDashboard() }
+            runCatching { employees = api.getLiveEmployees() }
+            runCatching { geofences = api.listGeofences() }
+            runCatching { alerts = api.listAlerts() }
+            runCatching { auditLogs = api.listAuditLogs() }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshAll() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Guardian Admin") },
+                actions = {
+                    IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                    TextButton(onClick = onLogout) { Text("Sign Out") }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Dashboard, null) }, label = { Text("Home") })
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Map, null) }, label = { Text("Live Map") })
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.People, null) }, label = { Text("Team") })
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Notifications, null) }, label = { Text("Alerts") })
+            }
+        }
+    ) { padding ->
+        when (tab) {
+            0 -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Workforce Overview", style = MaterialTheme.typography.titleLarge)
+                stats?.let { s ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatCard("Total", s.totalEmployees.toString(), Modifier.weight(1f))
+                        StatCard("Active", s.activeEmployees.toString(), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatCard("Tracking Now", s.currentlyTracking.toString(), Modifier.weight(1f))
+                        StatCard("Stale", s.staleTracking.toString(), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatCard("Open Alerts", s.openAlerts.toString(), Modifier.weight(1f))
+                        StatCard("Risk Events 24h", s.highRiskEvents24h.toString(), Modifier.weight(1f))
+                    }
+                } ?: Text("Loading dashboard metrics...")
+                Spacer(Modifier.height(8.dp))
+                Text("Geofences (${geofences.size})", style = MaterialTheme.typography.titleMedium)
+                geofences.forEach { f ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(f.name, fontWeight = FontWeight.SemiBold)
+                            Text("Type: ${f.fenceType} • Radius: ${f.radiusMeters ?: "polygon"} m", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                api.createGeofence(
+                                    GeofenceCreateRequest(
+                                        name = "HQ Zone ${geofences.size + 1}",
+                                        fenceType = "circle",
+                                        centerLat = 12.9716,
+                                        centerLon = 77.5946,
+                                        radiusMeters = 300.0
+                                    )
+                                )
+                            }.onSuccess { refreshAll() }
+                        }
+                    }
+                ) { Text("Add Sample Geofence") }
+
+                Spacer(Modifier.height(8.dp))
+                Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
+                auditLogs.take(6).forEach { log ->
+                    Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            1 -> Column(Modifier.fillMaxSize().padding(padding)) {
+                WorkforceMapLibreView(
+                    employees = employees,
+                    geofences = geofences,
+                    routeHistory = selectedHistory,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            2 -> {
+                val filtered = employees.filter { emp ->
+                    val matchesSearch = search.isBlank() ||
+                        emp.fullName.contains(search, true) ||
+                        emp.email.contains(search, true)
+                    val matchesStatus = filterStatus == "all" || emp.trackingStatus == filterStatus
+                    matchesSearch && matchesStatus
+                }
+                Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showInviteDialog = true }
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("Invite Employee (Generate Token)")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = { Text("Search employees") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("all", "tracking", "stale", "idle").forEach { st ->
+                            FilterChip(
+                                selected = filterStatus == st,
+                                onClick = { filterStatus = st },
+                                label = { Text(st.replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filtered) { emp ->
+                            val badgeColor = when (emp.trackingStatus) {
+                                "tracking" -> StatusLiveGreen
+                                "stale" -> StatusStaleAmber
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedEmployee = emp
+                                        scope.launch {
+                                            runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                                                .onSuccess {
+                                                    selectedHistory = it
+                                                    playbackIndex = (it.size - 1).coerceAtLeast(0)
+                                                }
+                                        }
+                                    }
+                            ) {
+                                Column(Modifier.padding(14.dp)) {
+                                    Text(emp.fullName, fontWeight = FontWeight.SemiBold)
+                                    Text("Status: ${emp.trackingStatus.uppercase()}", color = badgeColor, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "Battery: ${emp.batteryPercent ?: "?"}% • ${emp.manufacturer ?: "Device"} ${emp.model ?: ""} • Risk: ${emp.integrityScore}/100",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            3 -> LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item { Text("Alerts & Integrity Warnings", style = MaterialTheme.typography.titleLarge) }
+                if (alerts.isEmpty()) {
+                    item { Text("No alerts recorded.") }
+                } else {
+                    items(alerts) { alert ->
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (alert.severity == "critical") StatusRiskRed.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surface
+                            )
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(alert.title, fontWeight = FontWeight.SemiBold)
+                                Text(alert.message, style = MaterialTheme.typography.bodySmall)
+                                Text("Status: ${alert.status} • ${alert.createdAt.take(19)}", style = MaterialTheme.typography.bodySmall)
+                                if (alert.status == "open") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                runCatching { api.acknowledgeAlert(alert.id) }.onSuccess { refreshAll() }
+                                            }
+                                        }) { Text("Acknowledge") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                runCatching { api.resolveAlert(alert.id) }.onSuccess { refreshAll() }
+                                            }
+                                        }) { Text("Resolve") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInviteDialog) {
+        var invName by remember { mutableStateOf("") }
+        var invEmail by remember { mutableStateOf("") }
+        var invCode by remember { mutableStateOf("") }
+        var invDept by remember { mutableStateOf("") }
+        var createdInvite by remember { mutableStateOf<InvitationResponse?>(null) }
+        var invError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showInviteDialog = false },
+            title = { Text(if (createdInvite == null) "Invite Employee" else "Invitation Ready") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val result = createdInvite
+                    if (result == null) {
+                        OutlinedTextField(
+                            value = invName,
+                            onValueChange = { invName = it },
+                            label = { Text("Full Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = invEmail,
+                            onValueChange = { invEmail = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = invCode,
+                            onValueChange = { invCode = it },
+                            label = { Text("Employee Code (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = invDept,
+                            onValueChange = { invDept = it },
+                            label = { Text("Department (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        invError?.let {
+                            Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text("Share this one-time token with ${result.fullName}:", style = MaterialTheme.typography.bodySmall)
+                        Card(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = result.inviteToken ?: "",
+                                modifier = Modifier.padding(12.dp),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            "Server URL to enter in Employee app:\n${tokenStore.baseUrl}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                val result = createdInvite
+                if (result == null) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                invError = null
+                                runCatching {
+                                    api.createInvitation(
+                                        CreateInvitationRequest(
+                                            email = invEmail.trim(),
+                                            fullName = invName.trim(),
+                                            employeeCode = invCode.trim().ifBlank { null },
+                                            department = invDept.trim().ifBlank { null }
+                                        )
+                                    )
+                                }.onSuccess {
+                                    createdInvite = it
+                                    refreshAll()
+                                }.onFailure { err ->
+                                    invError = err.message ?: "Failed to create invitation"
+                                }
+                            }
+                        }
+                    ) { Text("Generate Token") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val token = result.inviteToken ?: ""
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Invite Token", token))
+                            Toast.makeText(context, "Token copied", Toast.LENGTH_SHORT).show()
+                        }) { Text("Copy") }
+                        Button(onClick = {
+                            val shareText = "Workforce Guardian Invite\n" +
+                                "Server URL: ${tokenStore.baseUrl}\n" +
+                                "Invite Token: ${result.inviteToken ?: ""}"
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Invite"))
+                        }) { Text("Share") }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInviteDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    selectedEmployee?.let { emp ->
+        ModalBottomSheet(onDismissRequest = { selectedEmployee = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(emp.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Status: ${emp.trackingStatus.uppercase()} • Shift: ${emp.shiftId ?: "Off Shift"}")
+                Text("Location: ${emp.latitude?.let { "%.5f".format(it) } ?: "N/A"}, ${emp.longitude?.let { "%.5f".format(it) } ?: "N/A"}")
+                Text("Accuracy: ${emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A"}")
+                Text("Battery: ${emp.batteryPercent ?: "?"}% ${if (emp.isCharging == true) "(Charging)" else ""}")
+                Text("Device: ${emp.manufacturer ?: "?"} ${emp.model ?: ""} • Android ${emp.androidVersion ?: "?"}")
+                Text("Last Sync: ${emp.lastReceivedAt ?: "Never"}")
+                if (emp.integrityScore >= 40) {
+                    Text(
+                        "Integrity warning (${emp.integrityScore}/100): ${emp.integrityFlags.joinToString(", ")}",
+                        color = StatusRiskRed,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (selectedHistory.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("30-Day Route Playback (${selectedHistory.size} points)", fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = playbackIndex.toFloat(),
+                        onValueChange = { playbackIndex = it.toInt().coerceIn(0, selectedHistory.lastIndex) },
+                        valueRange = 0f..selectedHistory.lastIndex.coerceAtLeast(1).toFloat()
+                    )
+                    val pt = selectedHistory[playbackIndex.coerceIn(0, selectedHistory.lastIndex)]
+                    Text("${pt.recordedAt.take(19)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)", style = MaterialTheme.typography.bodySmall)
+                }
+                emp.deviceId?.let { devId ->
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    api.revokeDevice(devId, DeviceRevokeRequest("Revoked by admin"))
+                                }.onSuccess {
+                                    selectedEmployee = null
+                                    refreshAll()
+                                }
+                            }
+                        }
+                    ) { Text("Revoke Registered Device") }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier) {
+        Column(Modifier.padding(14.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

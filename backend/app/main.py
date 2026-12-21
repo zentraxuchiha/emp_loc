@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+
+from app.api import admin, alerts, auth, devices, geofences, locations, shifts, ws
+from app.core.config import get_settings
+from app.core.database import Base, SessionLocal, engine
+from app.core.rate_limit import rate_limiter
+from app.models.entities import Organization
+from app.services.alerts import scan_stale_locations
+from app.services.retention import purge_expired_location_history
+
+
+async def _background_maintenance_loop() -> None:
+    """Periodic 30-day retention purge & stale-location scanner (runs hourly/every 2 min)."""
+    tick = 0
+    while True:
+        await asyncio.sleep(120)
+        tick += 1
+        try:
+            with SessionLocal() as db:
+                orgs = db.scalars(select(Organization).where(Organization.is_active.is_(True))).all()
+                for org in orgs:
+                    scan_stale_locations(db, org.id)
+                if tick % 30 == 0:  # Every ~60 minutes
+                    purge_expired_location_history(db)
+        except Exception:
+            # Never crash the background task on transient DB errors
+            pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.environment.lower() == "production" and not settings.database_url.startswith("postgresql"):
+        # Allowed if explicitly desired, but PostgreSQL+PostGIS is recommended for production
+        pass
+    Base.metadata.create_all(bind=engine)
+    maintenance_task = None
+    if settings.environment.lower() != "testing":
+        maintenance_task = asyncio.create_task(_background_maintenance_loop())
+    try:
+        yield
+    finally:
+        if maintenance_task is not None:
+            maintenance_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await maintenance_task
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version="1.0.0",
+        description=(
+            "Workforce Guardian API — Transparent, shift-based employee location tracking platform "
+            "with real-time WebSockets, geofencing, integrity risk scoring, and 30-day automatic retention."
+        ),
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def security_and_rate_limit_middleware(request: Request, call_next):
+        if settings.environment.lower() != "testing" and request.url.path.startswith(settings.api_v1_prefix):
+            client_host = request.client.host if request.client else "unknown"
+            allowed, retry_after = rate_limiter.check(
+                f"ip:{client_host}",
+                settings.rate_limit_requests,
+                settings.rate_limit_window_seconds,
+            )
+            if not allowed:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    content={"detail": f"Rate limit exceeded. Retry in {retry_after}s."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.get("/health")
+    def health():
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "time": datetime.now(timezone.utc).isoformat(),
+            "retention_days": settings.location_retention_days,
+        }
+
+    prefix = settings.api_v1_prefix
+    app.include_router(auth.router, prefix=prefix)
+    app.include_router(devices.router, prefix=prefix)
+    app.include_router(shifts.router, prefix=prefix)
+    app.include_router(locations.router, prefix=prefix)
+    app.include_router(geofences.router, prefix=prefix)
+    app.include_router(alerts.router, prefix=prefix)
+    app.include_router(admin.router, prefix=prefix)
+    app.include_router(ws.router)
+    return app
+
+
+app = create_app()

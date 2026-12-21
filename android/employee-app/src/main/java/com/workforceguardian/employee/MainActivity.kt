@@ -1,0 +1,493 @@
+package com.workforceguardian.employee
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
+import com.workforceguardian.core.network.DeviceRegisterRequest
+import com.workforceguardian.core.network.LocationPingResponse
+import com.workforceguardian.core.network.LoginRequest
+import com.workforceguardian.core.network.RegisterInviteRequest
+import com.workforceguardian.core.network.ShiftEndRequest
+import com.workforceguardian.core.network.ShiftStartRequest
+import com.workforceguardian.core.network.TokenStore
+import com.workforceguardian.core.network.WorkforceApi
+import com.workforceguardian.core.ui.StatusLiveGreen
+import com.workforceguardian.core.ui.StatusRiskRed
+import com.workforceguardian.core.ui.WorkforceGuardianTheme
+import com.workforceguardian.employee.tracking.LocationTrackingService
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val tokenStore = TokenStore(this)
+        setContent {
+            WorkforceGuardianTheme {
+                EmployeeAppRoot(tokenStore = tokenStore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmployeeAppRoot(tokenStore: TokenStore) {
+    var loggedIn by remember { mutableStateOf(tokenStore.isLoggedIn) }
+    if (!loggedIn) {
+        AuthScreen(tokenStore = tokenStore, onAuthenticated = { loggedIn = true })
+    } else {
+        EmployeeMainScreen(
+            tokenStore = tokenStore,
+            onLogout = {
+                tokenStore.clearSession()
+                loggedIn = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var serverUrl by remember { mutableStateOf(tokenStore.baseUrl) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var inviteToken by remember { mutableStateOf("") }
+    var consentChecked by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Workforce Guardian — Employee") }) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                if (isRegisterMode) "Activate Invitation" else "Employee Sign In",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                label = { Text("Server URL (HTTPS in production)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            if (isRegisterMode) {
+                OutlinedTextField(
+                    value = inviteToken,
+                    onValueChange = { inviteToken = it },
+                    label = { Text("Admin Invitation Token") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            } else {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Work Email") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            if (isRegisterMode) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
+                    Text(
+                        "I understand location is tracked ONLY during my active authorized shift with a visible notification. History is auto-deleted after 30 days.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            statusMessage?.let {
+                Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        runCatching {
+                            tokenStore.baseUrl = serverUrl
+                            val api = WorkforceApi.create(tokenStore)
+                            val diag = DeviceDiagnosticsHelper.collect(context)
+                            val fp = tokenStore.getOrCreateDeviceFingerprint()
+                            val tokens = if (isRegisterMode) {
+                                api.registerWithInvite(
+                                    RegisterInviteRequest(
+                                        inviteToken = inviteToken.trim(),
+                                        password = password,
+                                        consentAccepted = consentChecked,
+                                        deviceFingerprint = fp,
+                                        manufacturer = diag.manufacturer,
+                                        model = diag.model,
+                                        androidVersion = diag.androidVersion,
+                                        sdkInt = diag.sdkInt
+                                    )
+                                )
+                            } else {
+                                api.login(LoginRequest(email.trim(), password, fp))
+                            }
+                            tokenStore.saveSession(tokens)
+                            tokenStore.consentAccepted = tokens.user.consentAcceptedAt != null || consentChecked
+                            if (tokenStore.deviceId.isNullOrBlank()) {
+                                val dev = api.registerDevice(
+                                    DeviceRegisterRequest(
+                                        deviceFingerprint = fp,
+                                        deviceName = "${diag.manufacturer} ${diag.model}",
+                                        manufacturer = diag.manufacturer,
+                                        model = diag.model,
+                                        androidVersion = diag.androidVersion,
+                                        sdkInt = diag.sdkInt,
+                                        isRootedReported = diag.isRootedIndicator
+                                    )
+                                )
+                                tokenStore.deviceId = dev.id
+                            }
+                        }.onSuccess {
+                            onAuthenticated()
+                        }.onFailure { err ->
+                            statusMessage = err.message ?: "Authentication failed"
+                        }
+                    }
+                }
+            ) {
+                Text(if (isRegisterMode) "Accept Consent & Register" else "Sign In")
+            }
+            TextButton(onClick = { isRegisterMode = !isRegisterMode; statusMessage = null }) {
+                Text(if (isRegisterMode) "Already registered? Sign in" else "Have an admin invite token? Register")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val trackingState by LocationTrackingService.state.collectAsState()
+    var tab by remember { mutableIntStateOf(0) }
+    var activeShiftId by remember { mutableStateOf(tokenStore.activeShiftId) }
+    var history by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ -> }
+
+    LaunchedEffect(tab) {
+        val api = WorkforceApi.create(tokenStore)
+        runCatching { api.getActiveShift() }.onSuccess { shift ->
+            activeShiftId = shift?.id
+            tokenStore.activeShiftId = shift?.id
+        }
+        if (tab == 2) {
+            tokenStore.userId?.let { uid ->
+                runCatching { api.getLocationHistory(uid, days = 7) }
+                    .onSuccess { history = it }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Workforce Guardian") },
+                actions = {
+                    TextButton(onClick = {
+                        LocationTrackingService.stop(context)
+                        onLogout()
+                    }) { Text("Sign Out") }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                    label = { Text("Shift") }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Default.BatteryChargingFull, contentDescription = null) },
+                    label = { Text("Diagnostics") }
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Default.History, contentDescription = null) },
+                    label = { Text("History") }
+                )
+                NavigationBarItem(
+                    selected = tab == 3,
+                    onClick = { tab = 3 },
+                    icon = { Icon(Icons.Default.PrivacyTip, contentDescription = null) },
+                    label = { Text("Privacy") }
+                )
+            }
+        }
+    ) { padding ->
+        when (tab) {
+            0 -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Hello, ${tokenStore.userName ?: "Employee"}", style = MaterialTheme.typography.titleLarge)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (trackingState.isTracking) StatusLiveGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            if (trackingState.isTracking) "Status: TRACKING ACTIVE" else "Status: Tracking Off Shift",
+                            fontWeight = FontWeight.Bold,
+                            color = if (trackingState.isTracking) StatusLiveGreen else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text("Requested interval: 5 seconds (actual delivery depends on GPS & OS battery policy)")
+                        Text("Provider: ${trackingState.providerMode}")
+                        trackingState.lastLatitude?.let { lat ->
+                            Text("Latest fix: ${"%.5f".format(lat)}, ${"%.5f".format(trackingState.lastLongitude ?: 0.0)}")
+                        }
+                        trackingState.lastAccuracyMeters?.let { acc ->
+                            Text("Reported accuracy: ±${acc.toInt()} m")
+                        }
+                        Text("Last sync: ${trackingState.lastSyncTime ?: tokenStore.lastSyncIso ?: "Not yet synced"}")
+                        trackingState.lastError?.let {
+                            Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                statusBanner?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = activeShiftId == null,
+                    onClick = {
+                        val perms = mutableListOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        permLauncher.launch(perms.toTypedArray())
+
+                        scope.launch {
+                            runCatching {
+                                val api = WorkforceApi.create(tokenStore)
+                                api.startShift(ShiftStartRequest(deviceId = tokenStore.deviceId))
+                            }.onSuccess { shift ->
+                                activeShiftId = shift.id
+                                tokenStore.activeShiftId = shift.id
+                                statusBanner = null
+                                LocationTrackingService.start(context)
+                            }.onFailure { err ->
+                                statusBanner = "Could not start shift: ${err.message}"
+                            }
+                        }
+                    }
+                ) {
+                    Text("Start Shift & Enable Tracking")
+                }
+
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = activeShiftId != null,
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                val api = WorkforceApi.create(tokenStore)
+                                api.endShift(ShiftEndRequest())
+                            }.onSuccess {
+                                activeShiftId = null
+                                tokenStore.activeShiftId = null
+                                statusBanner = null
+                                LocationTrackingService.stop(context)
+                            }.onFailure { err ->
+                                statusBanner = "Could not end shift: ${err.message}"
+                            }
+                        }
+                    }
+                ) {
+                    Text("End Shift & Stop Tracking")
+                }
+            }
+
+            1 -> {
+                val diag = remember { DeviceDiagnosticsHelper.collect(context) }
+                val guidance = remember { DeviceDiagnosticsHelper.getOemGuidance(diag.manufacturer) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(16.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Device Diagnostics", style = MaterialTheme.typography.titleLarge)
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Device: ${diag.manufacturer} ${diag.model} (Android ${diag.androidVersion})")
+                            Text("GPS / Location Services: ${if (diag.gpsEnabled) "Enabled" else "DISABLED"}")
+                            Text("Fine Location Permission: ${if (diag.fineLocationGranted) "Granted" else "MISSING"}")
+                            Text("Background Permission: ${if (diag.backgroundLocationGranted) "Granted" else "MISSING"}")
+                            Text("Battery Optimization Ignored: ${if (diag.batteryOptimizationIgnored) "Yes" else "No (may delay updates)"}")
+                            Text("Battery: ${diag.batteryPercent ?: "N/A"}% ${if (diag.isCharging == true) "(Charging)" else ""}")
+                            Text("Network: ${diag.networkType}")
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(guidance.brandFamily, fontWeight = FontWeight.Bold)
+                            Text(guidance.summary, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(4.dp))
+                            guidance.steps.forEachIndexed { idx, step ->
+                                Text("${idx + 1}. $step", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { DeviceDiagnosticsHelper.openLocationSettings(context) }
+                        ) { Text("GPS Settings") }
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { DeviceDiagnosticsHelper.openBatteryOptimizationSettings(context) }
+                        ) { Text("Battery") }
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { DeviceDiagnosticsHelper.openAppSettings(context) }
+                    ) { Text("Open App Info Settings") }
+                }
+            }
+
+            2 -> LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Text("Recent Location History (Last 7 Days)", style = MaterialTheme.typography.titleLarge)
+                }
+                if (history.isEmpty()) {
+                    item { Text("No recorded pings yet. Location pings are stored only during active shifts.") }
+                } else {
+                    items(history.reversed().take(50)) { ping ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("${"%.5f".format(ping.latitude)}, ${"%.5f".format(ping.longitude)}  (±${ping.accuracyMeters.toInt()}m)")
+                                Text(
+                                    "${ping.recordedAt} • ${ping.provider} • Battery ${ping.batteryPercent ?: "?"}%",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            3 -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Privacy & Transparency", style = MaterialTheme.typography.titleLarge)
+                Text("• Tracking operates ONLY during an authorized active work shift that you explicitly start.")
+                Text("• A persistent visible notification remains shown while location tracking is active.")
+                Text("• Workforce Guardian never collects camera, microphone, contacts, SMS, call logs, or personal files.")
+                Text("• All location history is automatically deleted after 30 days.")
+                Text("• Integrity warnings (mock location, root indicators, teleportation) are treated as security signals, not absolute proof.")
+                Spacer(Modifier.height(8.dp))
+                Text("Support", style = MaterialTheme.typography.titleMedium)
+                Text("Contact your organization administrator for shift adjustments, device replacement, or account issues.")
+            }
+        }
+    }
+}

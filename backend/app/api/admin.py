@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import AuthContext, get_client_ip, require_admin
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.security import generate_opaque_token, hash_token
+from app.models.entities import (
+    Alert,
+    AlertStatus,
+    AuditLog,
+    Device,
+    Geofence,
+    IntegrityEvent,
+    Invitation,
+    LocationPing,
+    Shift,
+    ShiftStatus,
+    User,
+    UserRole,
+)
+from app.schemas.api import (
+    AuditLogResponse,
+    CreateInvitationRequest,
+    DashboardStatsResponse,
+    DeviceResponse,
+    EmployeeUpdateRequest,
+    IntegrityEventResponse,
+    InvitationResponse,
+    UserSummary,
+)
+from app.services.audit import record_audit_log
+from app.services.retention import purge_expired_location_history
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/dashboard", response_model=DashboardStatsResponse)
+def get_dashboard(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    stale_cutoff = now - timedelta(seconds=settings.stale_location_seconds)
+    day_ago = now - timedelta(hours=24)
+
+    total_emp = db.scalar(
+        select(func.count(User.id)).where(User.org_id == admin.org_id, User.role == UserRole.EMPLOYEE.value)
+    ) or 0
+    active_emp = db.scalar(
+        select(func.count(User.id)).where(
+            User.org_id == admin.org_id,
+            User.role == UserRole.EMPLOYEE.value,
+            User.is_active.is_(True),
+        )
+    ) or 0
+
+    active_shifts = db.scalars(
+        select(Shift).where(Shift.org_id == admin.org_id, Shift.status == ShiftStatus.ACTIVE.value)
+    ).all()
+    tracking_now = 0
+    stale_now = 0
+    for sh in active_shifts:
+        last_ping = db.scalar(
+            select(LocationPing)
+            .where(LocationPing.shift_id == sh.id)
+            .order_by(desc(LocationPing.received_at))
+            .limit(1)
+        )
+        if last_ping:
+            rcv = last_ping.received_at
+            if rcv.tzinfo is None:
+                rcv = rcv.replace(tzinfo=timezone.utc)
+            if rcv >= stale_cutoff:
+                tracking_now += 1
+            else:
+                stale_now += 1
+        else:
+            stale_now += 1
+
+    open_alerts = db.scalar(
+        select(func.count(Alert.id)).where(Alert.org_id == admin.org_id, Alert.status == AlertStatus.OPEN.value)
+    ) or 0
+    high_risk_24h = db.scalar(
+        select(func.count(IntegrityEvent.id)).where(
+            IntegrityEvent.org_id == admin.org_id,
+            IntegrityEvent.risk_score >= 40,
+            IntegrityEvent.created_at >= day_ago,
+        )
+    ) or 0
+    active_geofences = db.scalar(
+        select(func.count(Geofence.id)).where(Geofence.org_id == admin.org_id, Geofence.is_active.is_(True))
+    ) or 0
+
+    return DashboardStatsResponse(
+        total_employees=total_emp,
+        active_employees=active_emp,
+        inactive_employees=max(0, total_emp - active_emp),
+        currently_tracking=tracking_now,
+        stale_tracking=stale_now,
+        open_alerts=open_alerts,
+        high_risk_events_24h=high_risk_24h,
+        active_geofences=active_geofences,
+    )
+
+
+@router.post("/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
+def create_invitation(
+    payload: CreateInvitationRequest,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    raw_token = generate_opaque_token(24)
+    invite = Invitation(
+        org_id=admin.org_id,
+        email=payload.email.lower().strip(),
+        full_name=payload.full_name.strip(),
+        employee_code=payload.employee_code,
+        department=payload.department,
+        token_hash=hash_token(raw_token),
+        created_by_user_id=admin.user.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=payload.expires_hours),
+    )
+    db.add(invite)
+    db.flush()
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="invitation.create",
+        target_type="invitation",
+        target_id=invite.id,
+        ip_address=get_client_ip(request),
+        details={"email": invite.email},
+    )
+    db.commit()
+    return InvitationResponse(
+        id=invite.id,
+        email=invite.email,
+        full_name=invite.full_name,
+        employee_code=invite.employee_code,
+        department=invite.department,
+        expires_at=invite.expires_at,
+        accepted_at=invite.accepted_at,
+        invite_token=raw_token,
+    )
+
+
+@router.get("/employees", response_model=list[UserSummary])
+def list_employees(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    users = db.scalars(
+        select(User)
+        .where(User.org_id == admin.org_id, User.role == UserRole.EMPLOYEE.value)
+        .order_by(User.full_name.asc())
+    ).all()
+    return [UserSummary.model_validate(u) for u in users]
+
+
+@router.patch("/employees/{user_id}", response_model=UserSummary)
+def update_employee(
+    user_id: str,
+    payload: EmployeeUpdateRequest,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user or user.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    for field_name in ("full_name", "phone", "employee_code", "department", "is_active"):
+        val = getattr(payload, field_name)
+        if val is not None:
+            setattr(user, field_name, val)
+
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="employee.update",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details=payload.model_dump(exclude_none=True),
+    )
+    db.commit()
+    db.refresh(user)
+    return UserSummary.model_validate(user)
+
+
+@router.get("/devices", response_model=list[DeviceResponse])
+def list_all_devices(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    devices = db.scalars(
+        select(Device).where(Device.org_id == admin.org_id).order_by(desc(Device.registered_at))
+    ).all()
+    return [DeviceResponse.model_validate(d) for d in devices]
+
+
+@router.get("/integrity-events", response_model=list[IntegrityEventResponse])
+def list_integrity_events(
+    limit: int = Query(default=100, ge=1, le=500),
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    events = db.scalars(
+        select(IntegrityEvent)
+        .where(IntegrityEvent.org_id == admin.org_id)
+        .order_by(desc(IntegrityEvent.created_at))
+        .limit(limit)
+    ).all()
+    return [IntegrityEventResponse.model_validate(e) for e in events]
+
+
+@router.get("/audit-logs", response_model=list[AuditLogResponse])
+def list_audit_logs(
+    limit: int = Query(default=200, ge=1, le=500),
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    logs = db.scalars(
+        select(AuditLog)
+        .where(AuditLog.org_id == admin.org_id)
+        .order_by(desc(AuditLog.created_at))
+        .limit(limit)
+    ).all()
+    return [AuditLogResponse.model_validate(l) for l in logs]
+
+
+@router.post("/retention/run")
+def run_retention_cleanup(
+    retention_days: int = Query(default=30, ge=1, le=365),
+    request: Request = None,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    deleted = purge_expired_location_history(db, retention_days=retention_days)
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="retention.purge",
+        target_type="location_pings",
+        ip_address=get_client_ip(request) if request else None,
+        details={"retention_days": retention_days, "deleted_rows": deleted},
+    )
+    db.commit()
+    return {"retention_days": retention_days, "deleted_rows": deleted}
