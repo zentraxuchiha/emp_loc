@@ -246,6 +246,15 @@ data class AuditLogResponse(
     @SerializedName("created_at") val createdAt: String
 )
 
+data class IntegrityEventResponse(
+    val id: String,
+    @SerializedName("user_id") val userId: String,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("risk_score") val riskScore: Int,
+    val signals: List<String> = emptyList(),
+    @SerializedName("created_at") val createdAt: String
+)
+
 data class DashboardStatsResponse(
     @SerializedName("total_employees") val totalEmployees: Int,
     @SerializedName("active_employees") val activeEmployees: Int,

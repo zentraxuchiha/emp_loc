@@ -109,6 +109,9 @@ interface WorkforceApi {
     @GET("api/v1/admin/audit-logs")
     suspend fun listAuditLogs(): List<AuditLogResponse>
 
+    @GET("api/v1/admin/integrity-events")
+    suspend fun listIntegrityEvents(): List<IntegrityEventResponse>
+
     companion object {
         private val refreshLock = Any()
 

@@ -72,6 +72,7 @@ import com.workforceguardian.core.network.DashboardStatsResponse
 import com.workforceguardian.core.network.DeviceRevokeRequest
 import com.workforceguardian.core.network.GeofenceCreateRequest
 import com.workforceguardian.core.network.GeofenceResponse
+import com.workforceguardian.core.network.IntegrityEventResponse
 import com.workforceguardian.core.network.InvitationResponse
 import com.workforceguardian.core.network.LiveEmployeeSnapshot
 import com.workforceguardian.core.network.LocationPingResponse
@@ -265,6 +266,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var geofences by remember { mutableStateOf<List<GeofenceResponse>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<AlertResponse>>(emptyList()) }
     var auditLogs by remember { mutableStateOf<List<AuditLogResponse>>(emptyList()) }
+    var integrityEvents by remember { mutableStateOf<List<IntegrityEventResponse>>(emptyList()) }
+    var showRiskDialog by remember { mutableStateOf(false) }
     var selectedEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
     var selectedHistory by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
     var playbackIndex by remember { mutableIntStateOf(0) }
@@ -286,6 +289,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             runCatching { geofences = api.listGeofences() }
             runCatching { alerts = api.listAlerts() }
             runCatching { auditLogs = api.listAuditLogs() }
+            runCatching { integrityEvents = api.listIntegrityEvents() }
         }
     }
 
@@ -330,16 +334,19 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Workforce Overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 stats?.let { s ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatCard("Total", s.totalEmployees.toString(), Modifier.weight(1f))
-                        StatCard("Active", s.activeEmployees.toString(), Modifier.weight(1f))
+                        StatCard("Total", s.totalEmployees.toString(), Modifier.weight(1f)) { tab = 2 }
+                        StatCard("Active", s.activeEmployees.toString(), Modifier.weight(1f)) { tab = 2 }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatCard("Tracking Now", s.currentlyTracking.toString(), Modifier.weight(1f))
-                        StatCard("Stale", s.staleTracking.toString(), Modifier.weight(1f))
+                        StatCard("Tracking Now", s.currentlyTracking.toString(), Modifier.weight(1f)) { tab = 2; filterStatus = "tracking" }
+                        StatCard("Stale", s.staleTracking.toString(), Modifier.weight(1f)) { tab = 2; filterStatus = "stale" }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatCard("Open Alerts", s.openAlerts.toString(), Modifier.weight(1f))
-                        StatCard("Risk Events 24h", s.highRiskEvents24h.toString(), Modifier.weight(1f))
+                        StatCard("Open Alerts", s.openAlerts.toString(), Modifier.weight(1f)) { tab = 3 }
+                        StatCard("Risk Events 24h", s.highRiskEvents24h.toString(), Modifier.weight(1f)) {
+                            refreshAll()
+                            showRiskDialog = true
+                        }
                     }
                 } ?: Text(loadError ?: "Loading dashboard metrics...", color = if (loadError != null) StatusRiskRed else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(8.dp))
@@ -452,7 +459,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             val badgeColor = when (emp.trackingStatus) {
                                 "tracking" -> StatusLiveGreen
                                 "stale" -> StatusStaleAmber
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> StatusRiskRed
                             }
                             Card(
                                 modifier = Modifier
@@ -554,6 +561,47 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showRiskDialog) {
+        AlertDialog(
+            onDismissRequest = { showRiskDialog = false },
+            title = { Text("Risk / Integrity Events (${integrityEvents.size})") },
+            text = {
+                if (integrityEvents.isEmpty()) {
+                    Text("No integrity risk events recorded yet.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.height(320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(integrityEvents) { ev ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "Score: ${ev.riskScore}/100",
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (ev.riskScore >= 70) StatusRiskRed else StatusStaleAmber
+                                    )
+                                    Text(
+                                        ev.signals.joinToString(", "),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        ev.createdAt.take(19).replace("T", " "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRiskDialog = false }) { Text("Close") }
+            }
+        )
     }
 
     if (showInviteDialog) {
@@ -722,9 +770,14 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
 }
 
 @Composable
-private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
     Card(
-        modifier = modifier,
+        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
         colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
         border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0))
     ) {

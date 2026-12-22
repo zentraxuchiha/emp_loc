@@ -69,9 +69,9 @@ private fun syncMapAnnotations(
     map.clear()
     markerEmployeeMap.clear()
 
-    val trackingIcon = createPinIcon(context, Color.parseColor("#16A34A"))
-    val staleIcon = createPinIcon(context, Color.parseColor("#D97706"))
-    val idleIcon = createPinIcon(context, Color.parseColor("#0F766E"))
+    val trackingIcon = createPinIcon(context, Color.parseColor("#16A34A")) // Green = actively tracking
+    val staleIcon = createPinIcon(context, Color.parseColor("#D97706"))    // Amber = stale (no ping > 45s)
+    val idleIcon = createPinIcon(context, Color.parseColor("#DC2626"))     // Red = idle / off shift
 
     for (emp in employees) {
         val lat = emp.latitude ?: continue
