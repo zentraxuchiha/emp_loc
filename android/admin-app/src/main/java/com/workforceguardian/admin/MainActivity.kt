@@ -244,12 +244,24 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     scope.launch {
+                        error = null
                         runCatching {
                             val api = WorkforceApi.create(tokenStore)
                             val tokens = api.login(LoginRequest(email.trim(), password))
+                            if (tokens.user.role != "admin") {
+                                error("Access denied: administrator account required.")
+                            }
                             tokenStore.saveSession(tokens)
                         }.onSuccess { onLogin() }
-                            .onFailure { error = it.message ?: "Login failed" }
+                            .onFailure { err ->
+                                error = if (err is retrofit2.HttpException) {
+                                    val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+                                    val detail = runCatching { org.json.JSONObject(body ?: "").optString("detail") }.getOrNull()
+                                    if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
+                                } else {
+                                    err.message ?: "Login failed"
+                                }
+                            }
                     }
                 }
             ) { Text("Sign In") }

@@ -273,6 +273,11 @@ async def google_sign_in(
     now = datetime.now(timezone.utc)
     user = db.scalar(select(User).where(User.email == email))
     if user:
+        if user.role == UserRole.ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin accounts must sign in with email and password only",
+            )
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
     else:
