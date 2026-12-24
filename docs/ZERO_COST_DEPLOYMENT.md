@@ -1,4 +1,4 @@
-# Workforce Guardian — Zero-Cost Architecture & Deployment
+# KarmDrishti — Zero-Cost Architecture & Deployment
 
 ## Realistic Free-Tier Strategy (₹0/month target for ~50 employees)
 

@@ -1,4 +1,4 @@
-# Workforce Guardian — REST & WebSocket API Reference
+# KarmDrishti — REST & WebSocket API Reference
 
 Base prefix: `/api/v1` (except `/health` and `/ws/live`).
 

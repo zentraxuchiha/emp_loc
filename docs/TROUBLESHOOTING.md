@@ -1,4 +1,4 @@
-# Workforce Guardian — Troubleshooting
+# KarmDrishti — Troubleshooting
 
 ## Location Updates Delayed or Stopping in Background
 - The 5-second interval is a **requested** interval, not a guaranteed OS delivery rate.

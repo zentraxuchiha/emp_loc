@@ -757,7 +757,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Privacy & Transparency", style = MaterialTheme.typography.titleLarge)
                 Text("• Tracking operates ONLY during an authorized active work shift that you explicitly start.")
                 Text("• A persistent visible notification remains shown while location tracking is active.")
-                Text("• Workforce Guardian never collects camera, microphone, contacts, SMS, call logs, or personal files.")
+                Text("• KarmDrishti never collects camera, microphone, contacts, SMS, call logs, or personal files.")
                 Text("• All location history is retained until deleted by your organization administrator.")
                 Text("• Integrity warnings (mock location, root indicators, teleportation) are treated as security signals, not absolute proof.")
                 Spacer(Modifier.height(8.dp))
@@ -800,7 +800,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                         devModeBlocked -> {
                             Text("Developer Options Detected", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
-                            Text("Developer Options is currently turned ON on this device. Please turn off Developer Options in Settings to use Workforce Guardian tracking.")
+                            Text("Developer Options is currently turned ON on this device. Please turn off Developer Options in Settings to use KarmDrishti tracking.")
                             Button(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),

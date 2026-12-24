@@ -187,7 +187,7 @@ object DeviceDiagnosticsHelper {
                 "ZenUI PowerMaster may restrict background location services.",
                 listOf(
                     "Open App Info > Battery > select 'Unrestricted'.",
-                    "Exclude Workforce Guardian from any battery saving schedules."
+                    "Exclude KarmDrishti from any battery saving schedules."
                 )
             )
             m.contains("motorola") || m.contains("nokia") || m.contains("hmd") ||

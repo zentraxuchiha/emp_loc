@@ -78,7 +78,7 @@ def cmd_purge(days: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Workforce Guardian CLI")
+    parser = argparse.ArgumentParser(description="KarmDrishti CLI")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("seed", help="Bootstrap initial organization and admin user from env vars")
     purge_p = sub.add_parser("purge", help="Purge location history older than retention days")

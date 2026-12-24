@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     )
 
     environment: str = "development"
-    app_name: str = "Workforce Guardian API"
+    app_name: str = "KarmDrishti API"
     api_v1_prefix: str = "/api/v1"
 
     database_url: str = "sqlite:///./workforce_guardian.db"

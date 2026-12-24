@@ -84,7 +84,7 @@ class TokenStore(context: Context) {
         get() = !accessToken.isNullOrBlank() && !userId.isNullOrBlank()
 
     companion object {
-        // Default points to the live deployed Workforce Guardian backend on Render
+        // Default points to the live deployed KarmDrishti backend on Render
         const val DEFAULT_BASE_URL = "https://workforce-guardian-api.onrender.com"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_ACCESS_TOKEN = "access_token"

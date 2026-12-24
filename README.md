@@ -1,4 +1,4 @@
-# Workforce Guardian
+# KarmDrishti
 
 Integrated, transparent, shift-based employee location tracking platform for ~50 employees on personal Android smartphones.
 

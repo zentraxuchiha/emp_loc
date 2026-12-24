@@ -1,4 +1,4 @@
-# Workforce Guardian — Security & Anti-Spoofing
+# KarmDrishti — Security & Anti-Spoofing
 
 ## Authentication & Authorization
 - **Password hashing:** Argon2id (`argon2-cffi`, RFC 9106 parameters).

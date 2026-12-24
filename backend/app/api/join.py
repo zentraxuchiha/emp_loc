@@ -22,7 +22,7 @@ def _page_shell(title: str, body_html: str) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{escape(title)} — Workforce Guardian</title>
+  <title>{escape(title)} — KarmDrishti</title>
   <style>
     * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
     body {{ margin: 0; background: #f1f5f9; color: #0f172a; padding: 20px 14px; }}
@@ -70,13 +70,13 @@ def _load_valid_invite(db: Session, raw_token: str):
 def join_form(invite_token: str, db: Session = Depends(get_db)):
     invite, error = _load_valid_invite(db, invite_token)
     if error:
-        return HTMLResponse(_page_shell("Invite Unavailable", f'<h1>Workforce Guardian</h1><div class="err">{escape(error)}</div>'), status_code=400)
+        return HTMLResponse(_page_shell("Invite Unavailable", f'<h1>KarmDrishti</h1><div class="err">{escape(error)}</div>'), status_code=400)
 
     org = db.get(Organization, invite.org_id)
     org_name = org.name if org else "Your Organization"
     body = f"""
       <h1>Join {escape(org_name)}</h1>
-      <p class="sub">Complete your employee setup for Workforce Guardian. Once activated, sign in to the Employee app to start your shift.</p>
+      <p class="sub">Complete your employee setup for KarmDrishti. Once activated, sign in to the Employee app to start your shift.</p>
       <form method="post" action="/join/{escape(invite_token)}">
         <label>Full Name</label>
         <input type="text" name="full_name" value="{escape(invite.full_name)}" required minlength="2" maxlength="160">
@@ -121,7 +121,7 @@ def join_submit(
 ):
     invite, error = _load_valid_invite(db, invite_token)
     if error:
-        return HTMLResponse(_page_shell("Invite Unavailable", f'<h1>Workforce Guardian</h1><div class="err">{escape(error)}</div>'), status_code=400)
+        return HTMLResponse(_page_shell("Invite Unavailable", f'<h1>KarmDrishti</h1><div class="err">{escape(error)}</div>'), status_code=400)
 
     if consent_accepted != "yes":
         return HTMLResponse(
@@ -173,7 +173,7 @@ def join_submit(
     body = f"""
       <h1>Account Activated!</h1>
       <div class="ok">Welcome, <b>{escape(user.full_name)}</b>. Your account is now visible on the Admin dashboard.</div>
-      <p class="sub">Next step: open the <b>Workforce Guardian Employee</b> app on your phone and sign in with:</p>
+      <p class="sub">Next step: open the <b>KarmDrishti Employee</b> app on your phone and sign in with:</p>
       <p class="meta"><b>Email:</b> {escape(user.email)}<br><b>Password:</b> the password you just created</p>
       <p class="meta">After signing in, go to the <b>Shift</b> tab and tap <b>Start Shift &amp; Enable Tracking</b> to start sending live location updates.</p>
     """

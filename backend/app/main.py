@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version="1.0.0",
         description=(
-            "Workforce Guardian API — Transparent, shift-based employee location tracking platform "
+            "KarmDrishti API — Transparent, shift-based employee location tracking platform "
             "with real-time WebSockets, geofencing, integrity risk scoring, and 30-day automatic retention."
         ),
         lifespan=lifespan,
