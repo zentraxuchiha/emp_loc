@@ -348,6 +348,23 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 val fresh = DeviceDiagnosticsHelper.collect(context)
                 diagState = fresh
                 devModeBlocked = fresh.developerOptionsEnabled
+                val ok = fresh.fineLocationGranted &&
+                    fresh.backgroundLocationGranted &&
+                    fresh.gpsEnabled &&
+                    fresh.batteryOptimizationIgnored &&
+                    !fresh.developerOptionsEnabled
+                if (!activeShiftId.isNullOrBlank()) {
+                    if (!ok && !fresh.developerOptionsEnabled) {
+                        showRequirementsPopup = true
+                    } else if (ok) {
+                        showRequirementsPopup = false
+                        if (!trackingState.isTracking) {
+                            LocationTrackingService.start(context)
+                        }
+                    }
+                } else if (ok) {
+                    showRequirementsPopup = false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -429,23 +446,35 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         val msg = trackingState.lastError ?: return@LaunchedEffect
         if (msg.contains("Developer Options", ignoreCase = true)) {
             devModeBlocked = true
+        } else if (msg.contains("REQUIRED_SETUP_MISSING", ignoreCase = true)) {
+            diagState = DeviceDiagnosticsHelper.collect(context)
+            showRequirementsPopup = true
         } else if (msg.contains("Mock location", ignoreCase = true)) {
             mockPopupMessage = msg
         }
     }
 
-    // Live-refresh diagnostics every 1.5s so popups/checklists update instantly
+    // Live-refresh diagnostics every 1.5s so downgraded permissions trigger popup IMMEDIATELY
     LaunchedEffect(Unit) {
         while (true) {
             val fresh = DeviceDiagnosticsHelper.collect(context)
             diagState = fresh
             devModeBlocked = fresh.developerOptionsEnabled
-            if (fresh.fineLocationGranted &&
+            val ok = fresh.fineLocationGranted &&
                 fresh.backgroundLocationGranted &&
                 fresh.gpsEnabled &&
                 fresh.batteryOptimizationIgnored &&
                 !fresh.developerOptionsEnabled
-            ) {
+            if (!activeShiftId.isNullOrBlank()) {
+                if (!ok && !fresh.developerOptionsEnabled) {
+                    showRequirementsPopup = true
+                } else if (ok) {
+                    showRequirementsPopup = false
+                    if (!trackingState.isTracking) {
+                        LocationTrackingService.start(context)
+                    }
+                }
+            } else if (ok) {
                 showRequirementsPopup = false
             }
             kotlinx.coroutines.delay(1_500L)
@@ -894,8 +923,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     }
                                 }
                             ) { Text("Recheck Status") }
-                            TextButton(onClick = { showRequirementsPopup = false }) {
-                                Text("Close")
+                            if (activeShiftId.isNullOrBlank()) {
+                                TextButton(onClick = { showRequirementsPopup = false }) {
+                                    Text("Close")
+                                }
                             }
                         }
                     }

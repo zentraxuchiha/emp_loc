@@ -160,6 +160,44 @@ class LocationTrackingService : Service() {
             return
         }
 
+        if (!diag.fineLocationGranted || !diag.backgroundLocationGranted || !diag.gpsEnabled || !diag.batteryOptimizationIgnored) {
+            val missing = buildList {
+                if (!diag.fineLocationGranted) add("Precise Location")
+                if (!diag.backgroundLocationGranted) add("Allow all the time")
+                if (!diag.gpsEnabled) add("GPS")
+                if (!diag.batteryOptimizationIgnored) add("Battery unrestricted")
+            }.joinToString(", ")
+            _state.value = _state.value.copy(
+                isTracking = false,
+                lastError = "REQUIRED_SETUP_MISSING: $missing"
+            )
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, buildNotification("Action required: $missing"))
+            // Immediately push updated diagnostics so Admin receives PERMISSION_REVOKED / GPS_DISABLED alert
+            tokenStore.deviceId?.let { devId ->
+                scope.launch {
+                    runCatching {
+                        api.updateDiagnostics(
+                            devId,
+                            DeviceDiagnosticsRequest(
+                                gpsEnabled = diag.gpsEnabled,
+                                locationPermissionGranted = diag.fineLocationGranted && diag.backgroundLocationGranted,
+                                backgroundPermissionGranted = diag.backgroundLocationGranted,
+                                batteryOptimizationIgnored = diag.batteryOptimizationIgnored,
+                                batteryPercent = diag.batteryPercent,
+                                isCharging = diag.isCharging,
+                                networkType = diag.networkType,
+                                isRootedReported = diag.isRootedIndicator,
+                                manufacturer = diag.manufacturer,
+                                androidVersion = diag.androidVersion
+                            )
+                        )
+                    }
+                }
+            }
+            return
+        }
+
         val isMock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             location.isMock
         } else {
