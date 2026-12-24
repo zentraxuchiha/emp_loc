@@ -65,6 +65,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -332,9 +335,30 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var activeShiftId by remember { mutableStateOf(tokenStore.activeShiftId) }
     var history by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
-    var devModeBlocked by remember { mutableStateOf(DeviceDiagnosticsHelper.collect(context).developerOptionsEnabled) }
+    var diagState by remember { mutableStateOf(DeviceDiagnosticsHelper.collect(context)) }
+    var showRequirementsPopup by remember { mutableStateOf(false) }
+    var devModeBlocked by remember { mutableStateOf(diagState.developerOptionsEnabled) }
     var mockPopupMessage by remember { mutableStateOf<String?>(null) }
     var revokedPopup by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val fresh = DeviceDiagnosticsHelper.collect(context)
+                diagState = fresh
+                devModeBlocked = fresh.developerOptionsEnabled
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val allShiftRequirementsMet = diagState.fineLocationGranted &&
+        diagState.backgroundLocationGranted &&
+        diagState.gpsEnabled &&
+        diagState.batteryOptimizationIgnored &&
+        !diagState.developerOptionsEnabled
 
     val gpsResolutionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -410,11 +434,21 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    // Re-check Developer Options periodically so the popup clears automatically once turned off
+    // Live-refresh diagnostics every 1.5s so popups/checklists update instantly
     LaunchedEffect(Unit) {
         while (true) {
-            devModeBlocked = DeviceDiagnosticsHelper.collect(context).developerOptionsEnabled
-            kotlinx.coroutines.delay(2_000L)
+            val fresh = DeviceDiagnosticsHelper.collect(context)
+            diagState = fresh
+            devModeBlocked = fresh.developerOptionsEnabled
+            if (fresh.fineLocationGranted &&
+                fresh.backgroundLocationGranted &&
+                fresh.gpsEnabled &&
+                fresh.batteryOptimizationIgnored &&
+                !fresh.developerOptionsEnabled
+            ) {
+                showRequirementsPopup = false
+            }
+            kotlinx.coroutines.delay(1_500L)
         }
     }
 
@@ -425,10 +459,13 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             tokenStore.activeShiftId = shift?.id
             if (shift != null && !trackingState.isTracking) {
                 val diag = DeviceDiagnosticsHelper.collect(context)
+                diagState = diag
                 if (diag.developerOptionsEnabled) {
                     statusBanner = "Developer Options is enabled. Turn it off in Settings to resume tracking."
-                } else if (diag.fineLocationGranted) {
+                } else if (diag.fineLocationGranted && diag.backgroundLocationGranted && diag.gpsEnabled && diag.batteryOptimizationIgnored) {
                     LocationTrackingService.start(context)
+                } else {
+                    showRequirementsPopup = true
                 }
             }
         }.onFailure { err ->
@@ -448,7 +485,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null
+    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null || showRequirementsPopup
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
@@ -535,20 +572,20 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     enabled = activeShiftId == null,
                     onClick = {
                         val diagCheck = DeviceDiagnosticsHelper.collect(context)
+                        diagState = diagCheck
                         if (diagCheck.developerOptionsEnabled) {
+                            devModeBlocked = true
                             statusBanner = "Developer Options is enabled. Disable Developer Options in Settings before starting your shift."
-                            DeviceDiagnosticsHelper.openDeveloperOptionsSettings(context)
                             return@Button
                         }
-                        val perms = mutableListOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                        if (!diagCheck.fineLocationGranted ||
+                            !diagCheck.backgroundLocationGranted ||
+                            !diagCheck.gpsEnabled ||
+                            !diagCheck.batteryOptimizationIgnored
+                        ) {
+                            showRequirementsPopup = true
+                            return@Button
                         }
-                        permLauncher.launch(perms.toTypedArray())
-                        promptEnableGps()
 
                         scope.launch {
                             runCatching {
@@ -565,7 +602,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     }
                 ) {
-                    Text("Start Shift & Enable Tracking")
+                    Text(if (allShiftRequirementsMet) "Start Shift & Enable Tracking" else "Complete Setup to Start Shift")
                 }
 
                 Button(
@@ -600,8 +637,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             }
 
             1 -> {
-                val diag = remember { DeviceDiagnosticsHelper.collect(context) }
-                val guidance = remember { DeviceDiagnosticsHelper.getOemGuidance(diag.manufacturer) }
+                val diag = diagState
+                val guidance = remember(diag.manufacturer) { DeviceDiagnosticsHelper.getOemGuidance(diag.manufacturer) }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -643,7 +680,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         ) { Text("GPS Settings") }
                         OutlinedButton(
                             modifier = Modifier.weight(1f),
-                            onClick = { DeviceDiagnosticsHelper.openBatteryOptimizationSettings(context) }
+                            onClick = { DeviceDiagnosticsHelper.requestIgnoreBatteryOptimization(context) }
                         ) { Text("Battery") }
                     }
                     OutlinedButton(
@@ -755,6 +792,111 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
                                 onClick = { mockPopupMessage = null }
                             ) { Text("Dismiss") }
+                        }
+                        showRequirementsPopup -> {
+                            val guidance = remember(diagState.manufacturer) {
+                                DeviceDiagnosticsHelper.getOemGuidance(diagState.manufacturer)
+                            }
+                            Text(
+                                "Required Setup Before Shift",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusRiskRed
+                            )
+                            Text(
+                                "Complete every item below on your ${diagState.manufacturer} device before starting tracking:",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "${if (diagState.fineLocationGranted) "✓" else "✗"} Precise Location Permission",
+                                    color = if (diagState.fineLocationGranted) StatusLiveGreen else StatusRiskRed,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!diagState.fineLocationGranted) {
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            val perms = mutableListOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                            permLauncher.launch(perms.toTypedArray())
+                                        }
+                                    ) { Text("Grant Location Permission") }
+                                }
+
+                                Text(
+                                    "${if (diagState.backgroundLocationGranted) "✓" else "✗"} Location: Allow All The Time",
+                                    color = if (diagState.backgroundLocationGranted) StatusLiveGreen else StatusRiskRed,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!diagState.backgroundLocationGranted) {
+                                    Text(
+                                        "In App Info → Permissions → Location → select 'Allow all the time' and keep 'Use precise location' ON.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { DeviceDiagnosticsHelper.openAppSettings(context) }
+                                    ) { Text("Open App Permissions") }
+                                }
+
+                                Text(
+                                    "${if (diagState.gpsEnabled) "✓" else "✗"} GPS / Device Location ON",
+                                    color = if (diagState.gpsEnabled) StatusLiveGreen else StatusRiskRed,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!diagState.gpsEnabled) {
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { promptEnableGps() }
+                                    ) { Text("Turn On GPS") }
+                                }
+
+                                Text(
+                                    "${if (diagState.batteryOptimizationIgnored) "✓" else "✗"} Battery Optimization Disabled",
+                                    color = if (diagState.batteryOptimizationIgnored) StatusLiveGreen else StatusRiskRed,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!diagState.batteryOptimizationIgnored) {
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { DeviceDiagnosticsHelper.requestIgnoreBatteryOptimization(context) }
+                                    ) { Text("Disable Battery Optimization") }
+                                    Text(
+                                        guidance.summary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    val fresh = DeviceDiagnosticsHelper.collect(context)
+                                    diagState = fresh
+                                    devModeBlocked = fresh.developerOptionsEnabled
+                                    if (fresh.fineLocationGranted &&
+                                        fresh.backgroundLocationGranted &&
+                                        fresh.gpsEnabled &&
+                                        fresh.batteryOptimizationIgnored &&
+                                        !fresh.developerOptionsEnabled
+                                    ) {
+                                        showRequirementsPopup = false
+                                    }
+                                }
+                            ) { Text("Recheck Status") }
+                            TextButton(onClick = { showRequirementsPopup = false }) {
+                                Text("Close")
+                            }
                         }
                     }
                 }

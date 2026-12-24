@@ -233,6 +233,16 @@ object DeviceDiagnosticsHelper {
         runCatching { context.startActivity(intent) }.onFailure { openAppSettings(context) }
     }
 
+    /** Uses documented Android battery-optimization exemption prompt, falling back safely to Settings. */
+    fun requestIgnoreBatteryOptimization(context: Context) {
+        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(directIntent) }
+            .onFailure { openBatteryOptimizationSettings(context) }
+    }
+
     fun openDeveloperOptionsSettings(context: Context) {
         val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -85,6 +85,9 @@ import com.workforceguardian.core.ui.StatusStaleAmber
 import com.workforceguardian.core.ui.DeveloperCreditFooter
 import com.workforceguardian.core.ui.WorkforceGuardianTheme
 import com.workforceguardian.core.ui.WorkforceSplashScreen
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -275,32 +278,48 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var filterStatus by remember { mutableStateOf("all") }
     var showInviteDialog by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     fun refreshAll() {
+        if (isRefreshing) return
         scope.launch {
-            loadError = null
-            runCatching { stats = api.getDashboard() }
-                .onFailure { err ->
-                    loadError = err.message ?: "Failed to load dashboard"
-                    if (!tokenStore.isLoggedIn) onLogout()
+            isRefreshing = true
+            try {
+                coroutineScope {
+                    val dJob = async {
+                        runCatching { api.getDashboard() }
+                            .onSuccess {
+                                stats = it
+                                loadError = null
+                            }
+                            .onFailure { err ->
+                                loadError = err.message ?: "Failed to load dashboard"
+                                if (!tokenStore.isLoggedIn) onLogout()
+                            }
+                    }
+                    val eJob = async { runCatching { api.getLiveEmployees() }.onSuccess { employees = it } }
+                    val gJob = async { runCatching { api.listGeofences() }.onSuccess { geofences = it } }
+                    val aJob = async { runCatching { api.listAlerts() }.onSuccess { alerts = it } }
+                    val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
+                    val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
+                    awaitAll(dJob, eJob, gJob, aJob, lJob, iJob)
                 }
-            runCatching { employees = api.getLiveEmployees() }
-            runCatching { geofences = api.listGeofences() }
-            runCatching { alerts = api.listAlerts() }
-            runCatching { auditLogs = api.listAuditLogs() }
-            runCatching { integrityEvents = api.listIntegrityEvents() }
+            } finally {
+                isRefreshing = false
+            }
         }
     }
 
-    LaunchedEffect(Unit) { refreshAll() }
-    LaunchedEffect(tab) {
-        if (tab == 1) {
-            while (true) {
-                refreshAll()
-                kotlinx.coroutines.delay(10_000L)
-            }
+    // Continuous 5-second live sync across ALL Admin tabs (Home, Live Map, Team, Alerts)
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshAll()
+            kotlinx.coroutines.delay(5_000L)
         }
+    }
+    LaunchedEffect(tab) {
+        refreshAll()
     }
 
     Scaffold(
