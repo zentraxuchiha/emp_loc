@@ -892,9 +892,54 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
 
                 Spacer(Modifier.height(8.dp))
-                Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
-                auditLogs.take(6).forEach { log ->
-                    Text("${log.action} • ${log.targetType} (${log.createdAt.take(19)})", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Recent Activity (${auditLogs.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF0F172A)
+                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (auditLogs.isEmpty()) {
+                            Text(
+                                "No recent activity yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF64748B)
+                            )
+                        } else {
+                            auditLogs.take(8).forEachIndexed { idx, log ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        humanizeAuditAction(log.action, log.targetType),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF0F172A),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        formatLocalTimeShort(log.createdAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF64748B)
+                                    )
+                                }
+                                if (idx < minOf(auditLogs.size, 8) - 1) {
+                                    androidx.compose.material3.HorizontalDivider(color = Color(0xFFF1F5F9))
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -2031,6 +2076,39 @@ private fun SheetInfoCell(label: String, value: String, modifier: Modifier = Mod
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
+    }
+}
+
+private fun humanizeAuditAction(action: String, targetType: String): String {
+    return when (action.lowercase()) {
+        "auth.login" -> "Signed in with password"
+        "auth.google_sign_in" -> "Employee signed in with Google"
+        "auth.email_otp_sign_in" -> "Employee signed in with email"
+        "auth.pending_approved_auto_login" -> "Approved employee auto signed in"
+        "auth.access_request" -> "New employee requested access"
+        "auth.register_invite" -> "Employee joined using invite"
+        "auth.register_web_link" -> "Employee joined using web link"
+        "auth.change_password" -> "Admin password changed"
+        "auth.forgot_password_reset" -> "Admin password reset"
+        "employee.approve" -> "Admin approved an employee"
+        "employee.reject" -> "Admin revoked an employee"
+        "employee.update" -> "Employee details updated"
+        "employee.delete" -> "Admin deleted an employee"
+        "employee.self_delete" -> "Employee deleted their account"
+        "employee.force_end_shift" -> "Admin ended an employee shift"
+        "invitation.create" -> "New invite created"
+        "device.register" -> "New phone linked to account"
+        "device.revoke" -> "Employee phone revoked"
+        "shift.start" -> "Employee started shift"
+        "shift.end" -> "Employee ended shift"
+        "geofence.create" -> "Location zone added"
+        "geofence.delete" -> "Location zone removed"
+        "retention.purge" -> "Old location history cleaned up"
+        else -> {
+            val cleanAction = action.replace(".", " ").replace("_", " ").replaceFirstChar { it.uppercase() }
+            val cleanTarget = targetType.replace("_", " ")
+            if (cleanTarget.isNotBlank()) "$cleanAction ($cleanTarget)" else cleanAction
+        }
     }
 }
 
