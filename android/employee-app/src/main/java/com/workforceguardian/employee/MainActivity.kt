@@ -272,11 +272,18 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     if (it) statusMessage = null
                                 }
                             )
-                            Text(
-                                "I consent to shift-based location tracking with a visible notification while on duty.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF334155)
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "I consent to shift-based location tracking with a visible notification while on duty.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF334155)
+                                )
+                                Text(
+                                    "ডিউটি চলাকালীন দৃশ্যমান বিজ্ঞপ্তি সহ শিফট-ভিত্তিক লোকেশন ট্র্যাকিংয়ে আমি সম্মতি দিচ্ছি।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF475569)
+                                )
+                            }
                         }
                     }
 
