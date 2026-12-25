@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.workforceguardian.admin.map.WorkforceMapLibreView
+import com.workforceguardian.admin.widget.AdminDashboardWidget
 import com.workforceguardian.core.network.AlertResponse
 import com.workforceguardian.core.network.AuditLogResponse
 import com.workforceguardian.core.network.CreateInvitationRequest
@@ -415,6 +416,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             .onSuccess {
                                 stats = it
                                 loadError = null
+                                AdminDashboardWidget.pushStats(context, it)
                             }
                             .onFailure { err ->
                                 loadError = err.message ?: "Failed to load dashboard"
