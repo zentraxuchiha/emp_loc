@@ -1171,44 +1171,160 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     }
 
     selectedEmployee?.let { emp ->
-        ModalBottomSheet(onDismissRequest = { selectedEmployee = null }) {
+        val statusColor = when (emp.trackingStatus) {
+            "tracking" -> StatusLiveGreen
+            "stale" -> StatusStaleAmber
+            else -> StatusRiskRed
+        }
+        val statusBg = when (emp.trackingStatus) {
+            "tracking" -> androidx.compose.ui.graphics.Color(0xFFDCFCE7)
+            "stale" -> androidx.compose.ui.graphics.Color(0xFFFEF3C7)
+            else -> androidx.compose.ui.graphics.Color(0xFFFEE2E2)
+        }
+        val lastSyncDisplay = remember(emp.lastReceivedAt) {
+            formatLocalTimeShort(emp.lastReceivedAt)
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { selectedEmployee = null },
+            containerColor = androidx.compose.ui.graphics.Color.White
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(emp.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Status: ${emp.trackingStatus.uppercase()} • Shift: ${emp.shiftId ?: "Off Shift"}")
-                Text("Phone: ${emp.phone?.takeIf { it.isNotBlank() } ?: "Not provided"}")
-                Text("Location: ${emp.latitude?.let { "%.5f".format(it) } ?: "N/A"}, ${emp.longitude?.let { "%.5f".format(it) } ?: "N/A"}")
-                Text("Accuracy: ${emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A"}")
-                Text("Battery: ${emp.batteryPercent ?: "?"}% ${if (emp.isCharging == true) "(Charging)" else ""}")
-                Text("Device: ${emp.manufacturer ?: "?"} ${emp.model ?: ""} • Android ${emp.androidVersion ?: "?"}")
-                Text("SIM: ${emp.simSummary ?: "Pending sync"}")
-                Text("Last Sync: ${emp.lastReceivedAt ?: "Never"}")
+                // Header: Name + Email + Status Pill (no raw shift UUID)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            emp.fullName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = androidx.compose.ui.graphics.Color(0xFF0F172A)
+                        )
+                        Text(
+                            emp.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.ui.graphics.Color(0xFF64748B)
+                        )
+                    }
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                        color = statusBg
+                    ) {
+                        Text(
+                            text = if (emp.shiftId != null) emp.trackingStatus.uppercase() else "OFF SHIFT",
+                            color = statusColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                // Clean 2-column Info Grid
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFF8FAFC)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0)),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SheetInfoCell("Phone", emp.phone?.takeIf { it.isNotBlank() } ?: "Not set", Modifier.weight(1f))
+                            SheetInfoCell("SIM Carrier", emp.simSummary ?: "Pending", Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SheetInfoCell("Device", "${emp.manufacturer ?: "?"} ${emp.model ?: ""}".trim(), Modifier.weight(1f))
+                            SheetInfoCell("Android", emp.androidVersion ?: "?", Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SheetInfoCell(
+                                "Battery",
+                                "${emp.batteryPercent ?: "?"}%${if (emp.isCharging == true) " ⚡" else ""}",
+                                Modifier.weight(1f)
+                            )
+                            SheetInfoCell("Accuracy", emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A", Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SheetInfoCell(
+                                "Coordinates",
+                                "${emp.latitude?.let { "%.5f".format(it) } ?: "N/A"}, ${emp.longitude?.let { "%.5f".format(it) } ?: "N/A"}",
+                                Modifier.weight(1f)
+                            )
+                            SheetInfoCell("Last Sync", lastSyncDisplay, Modifier.weight(1f))
+                        }
+                    }
+                }
+
                 if (emp.integrityScore >= 40) {
-                    Text(
-                        "Integrity warning (${emp.integrityScore}/100): ${emp.integrityFlags.joinToString(", ")}",
-                        color = StatusRiskRed,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (selectedHistory.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Route Playback (${selectedHistory.size} points)", fontWeight = FontWeight.SemiBold)
-                    Slider(
-                        value = playbackIndex.toFloat(),
-                        onValueChange = { playbackIndex = it.toInt().coerceIn(0, selectedHistory.lastIndex) },
-                        valueRange = 0f..selectedHistory.lastIndex.coerceAtLeast(1).toFloat()
-                    )
-                    val pt = selectedHistory[playbackIndex.coerceIn(0, selectedHistory.lastIndex)]
-                    Text("${pt.recordedAt.take(19)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)", style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(Modifier.height(8.dp))
-                if (!emp.phone.isNullOrBlank()) {
-                    Button(
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFFEF2F2)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusRiskRed.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            "Integrity Alert (${emp.integrityScore}/100): ${emp.integrityFlags.joinToString(", ")}",
+                            color = StatusRiskRed,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (selectedHistory.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFF8FAFC)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0)),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "Route Playback",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = androidx.compose.ui.graphics.Color(0xFF0F172A)
+                                )
+                                Text(
+                                    "${selectedHistory.size} pts",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = androidx.compose.ui.graphics.Color(0xFF64748B)
+                                )
+                            }
+                            Slider(
+                                value = playbackIndex.toFloat(),
+                                onValueChange = { playbackIndex = it.toInt().coerceIn(0, selectedHistory.lastIndex) },
+                                valueRange = 0f..selectedHistory.lastIndex.coerceAtLeast(1).toFloat()
+                            )
+                            val pt = selectedHistory[playbackIndex.coerceIn(0, selectedHistory.lastIndex)]
+                            Text(
+                                "${formatLocalTimeShort(pt.recordedAt)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF475569)
+                            )
+                        }
+                    }
+                }
+
+                // Compact 2×2 Action Grid
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        enabled = !emp.phone.isNullOrBlank(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
                         onClick = {
                             val dialIntent = Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${emp.phone}"))
@@ -1216,52 +1332,59 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 .onFailure { Toast.makeText(context, "Unable to open dialer", Toast.LENGTH_SHORT).show() }
                         }
                     ) {
-                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                        Text("Call ${emp.phone}")
+                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Call", fontWeight = FontWeight.SemiBold)
                     }
-                }
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        editingEmployee = emp
-                        editingEmployeePhone = emp.phone.orEmpty()
-                        scope.launch {
-                            runCatching { api.listEmployees() }.onSuccess { list ->
-                                list.firstOrNull { it.id == emp.userId }?.phone?.let { p ->
-                                    if (editingEmployee?.userId == emp.userId && editingEmployeePhone.isBlank()) {
-                                        editingEmployeePhone = p
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        onClick = {
+                            editingEmployee = emp
+                            editingEmployeePhone = emp.phone.orEmpty()
+                            scope.launch {
+                                runCatching { api.listEmployees() }.onSuccess { list ->
+                                    list.firstOrNull { it.id == emp.userId }?.phone?.let { p ->
+                                        if (editingEmployee?.userId == emp.userId && editingEmployeePhone.isBlank()) {
+                                            editingEmployeePhone = p
+                                        }
                                     }
                                 }
                             }
                         }
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit", fontWeight = FontWeight.SemiBold)
                     }
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                    Text("Edit Employee")
                 }
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber),
-                    onClick = {
-                        confirmAction = com.workforceguardian.core.network.UserSummary(
-                            id = emp.userId,
-                            orgId = "",
-                            email = emp.email,
-                            fullName = emp.fullName,
-                            phone = emp.phone,
-                            employeeCode = emp.employeeCode,
-                            department = emp.department,
-                            role = "employee",
-                            isActive = emp.isActive
-                        ) to false
-                    }
-                ) { Text("Revoke Account (Block Access)", color = StatusStaleAmber) }
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
-                    onClick = { confirmDeleteEmployee = emp }
-                ) { Text("Delete Employee (Permanent)") }
-                Spacer(Modifier.height(16.dp))
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber),
+                        onClick = {
+                            confirmAction = com.workforceguardian.core.network.UserSummary(
+                                id = emp.userId,
+                                orgId = "",
+                                email = emp.email,
+                                fullName = emp.fullName,
+                                phone = emp.phone,
+                                employeeCode = emp.employeeCode,
+                                department = emp.department,
+                                role = "employee",
+                                isActive = emp.isActive
+                            ) to false
+                        }
+                    ) { Text("Revoke", color = StatusStaleAmber, fontWeight = FontWeight.SemiBold) }
+                    Button(
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                        onClick = { confirmDeleteEmployee = emp }
+                    ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
+                }
             }
         }
     }
@@ -1491,6 +1614,34 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             }
         )
     }
+}
+
+@Composable
+private fun SheetInfoCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = androidx.compose.ui.graphics.Color(0xFF64748B),
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = androidx.compose.ui.graphics.Color(0xFF0F172A),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatLocalTimeShort(iso: String?): String {
+    if (iso.isNullOrBlank()) return "Never"
+    return runCatching {
+        val instant = java.time.Instant.parse(if (iso.endsWith("Z") || iso.contains("+")) iso else "${iso}Z")
+        val local = instant.atZone(java.time.ZoneId.systemDefault())
+        java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a").format(local)
+    }.getOrElse { iso.take(16).replace("T", " ") }
 }
 
 @Composable

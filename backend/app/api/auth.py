@@ -53,6 +53,111 @@ from app.services.audit import record_audit_log
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _normalize_phone_digits(raw: str | None) -> str:
+    if not raw:
+        return ""
+    digits = "".join(c for c in raw if c.isdigit())
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _enforce_unique_phone(db: Session, org_id: str, phone: str, exclude_user_id: str | None = None) -> None:
+    norm = _normalize_phone_digits(phone)
+    if len(norm) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid 10-digit mobile number before signing in.",
+        )
+    existing_users = db.scalars(select(User).where(User.org_id == org_id, User.phone.is_not(None))).all()
+    for other in existing_users:
+        if exclude_user_id and other.id == exclude_user_id:
+            continue
+        if _normalize_phone_digits(other.phone) == norm:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This mobile number is already registered to another employee.",
+            )
+
+
+def _bind_or_verify_device(
+    db: Session,
+    user: User,
+    fingerprint: str | None,
+    manufacturer: str | None,
+    model: str | None,
+    android_version: str | None,
+    sdk_int: int | None,
+    app_version: str | None,
+    has_play_services: bool,
+    now: datetime,
+) -> str | None:
+    """Enforce strict 1 phone : 1 account : 1 model integrity binding."""
+    if not fingerprint:
+        return None
+    req_mfg = (manufacturer or "Unknown").strip()
+    req_model = (model or "Unknown").strip()
+
+    # Check if this physical fingerprint is already bound
+    device = db.scalar(
+        select(Device).where(
+            Device.org_id == user.org_id,
+            Device.device_fingerprint == fingerprint,
+        )
+    )
+    if device:
+        if device.user_id != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device is already registered to another employee.",
+            )
+        if device.is_revoked:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+        if (
+            device.manufacturer
+            and device.model
+            and req_mfg != "Unknown"
+            and req_model != "Unknown"
+            and (
+                device.manufacturer.lower() != req_mfg.lower()
+                or device.model.lower() != req_model.lower()
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Device model mismatch ({req_mfg} {req_model} vs registered {device.manufacturer} {device.model}). Blocked for security.",
+            )
+        device.last_seen_at = now
+        return device.id
+
+    # Enforce 1 phone per account: block signing in from a second device
+    other_device = db.scalar(
+        select(Device).where(
+            Device.org_id == user.org_id,
+            Device.user_id == user.id,
+        )
+    )
+    if other_device:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This account is already locked to another phone ({other_device.manufacturer} {other_device.model}). Contact admin to reset.",
+        )
+
+    device = Device(
+        org_id=user.org_id,
+        user_id=user.id,
+        device_fingerprint=fingerprint,
+        manufacturer=req_mfg,
+        model=req_model,
+        android_version=android_version or "Unknown",
+        sdk_int=sdk_int,
+        app_version=app_version,
+        has_play_services=has_play_services,
+        last_seen_at=now,
+    )
+    db.add(device)
+    db.flush()
+    return device.id
+
+
 def _issue_session_tokens(
     db: Session,
     user: User,
@@ -325,6 +430,7 @@ async def google_sign_in(
         org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
         if not org:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Organization not initialized")
+        _enforce_unique_phone(db, org.id, clean_phone)
 
         # Require explicit Admin Accept/Reject before granting access (anti-spam / DDoS gate).
         user = User(
@@ -340,6 +446,19 @@ async def google_sign_in(
         )
         db.add(user)
         db.flush()
+        # Bind phone immediately on pending request so a second applicant cannot reuse it.
+        _bind_or_verify_device(
+            db,
+            user=user,
+            fingerprint=payload.device_fingerprint,
+            manufacturer=payload.manufacturer,
+            model=payload.model,
+            android_version=payload.android_version,
+            sdk_int=payload.sdk_int,
+            app_version=payload.app_version,
+            has_play_services=payload.has_play_services,
+            now=now,
+        )
         db.add(
             Alert(
                 org_id=org.id,
@@ -367,40 +486,18 @@ async def google_sign_in(
             detail="Access request sent. Waiting for administrator approval.",
         )
 
-    device_id = None
-    if payload.device_fingerprint:
-        device = db.scalar(
-            select(Device).where(
-                Device.org_id == user.org_id,
-                Device.device_fingerprint == payload.device_fingerprint,
-            )
-        )
-        if device:
-            if device.user_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Device is already registered to another employee",
-                )
-            if device.is_revoked:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
-            device.last_seen_at = now
-            device_id = device.id
-        else:
-            device = Device(
-                org_id=user.org_id,
-                user_id=user.id,
-                device_fingerprint=payload.device_fingerprint,
-                manufacturer=payload.manufacturer or "Unknown",
-                model=payload.model or "Unknown",
-                android_version=payload.android_version or "Unknown",
-                sdk_int=payload.sdk_int,
-                app_version=payload.app_version,
-                has_play_services=payload.has_play_services,
-                last_seen_at=now,
-            )
-            db.add(device)
-            db.flush()
-            device_id = device.id
+    device_id = _bind_or_verify_device(
+        db,
+        user=user,
+        fingerprint=payload.device_fingerprint,
+        manufacturer=payload.manufacturer,
+        model=payload.model,
+        android_version=payload.android_version,
+        sdk_int=payload.sdk_int,
+        app_version=payload.app_version,
+        has_play_services=payload.has_play_services,
+        now=now,
+    )
 
     user.last_login_at = now
     tokens = _issue_session_tokens(db, user, device_id=device_id)
@@ -547,6 +644,7 @@ def verify_email_otp(
         org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
         if not org:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Organization not initialized")
+        _enforce_unique_phone(db, org.id, clean_phone)
 
         display_name = (payload.full_name or email.split("@")[0]).strip()[:160]
         user = User(
@@ -562,6 +660,18 @@ def verify_email_otp(
         )
         db.add(user)
         db.flush()
+        _bind_or_verify_device(
+            db,
+            user=user,
+            fingerprint=payload.device_fingerprint,
+            manufacturer=payload.manufacturer,
+            model=payload.model,
+            android_version=payload.android_version,
+            sdk_int=payload.sdk_int,
+            app_version=payload.app_version,
+            has_play_services=payload.has_play_services,
+            now=now,
+        )
         db.add(
             Alert(
                 org_id=org.id,
@@ -589,40 +699,18 @@ def verify_email_otp(
             detail="Access request sent. Waiting for administrator approval.",
         )
 
-    device_id = None
-    if payload.device_fingerprint:
-        device = db.scalar(
-            select(Device).where(
-                Device.org_id == user.org_id,
-                Device.device_fingerprint == payload.device_fingerprint,
-            )
-        )
-        if device:
-            if device.user_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Device is already registered to another employee",
-                )
-            if device.is_revoked:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
-            device.last_seen_at = now
-            device_id = device.id
-        else:
-            device = Device(
-                org_id=user.org_id,
-                user_id=user.id,
-                device_fingerprint=payload.device_fingerprint,
-                manufacturer=payload.manufacturer or "Unknown",
-                model=payload.model or "Unknown",
-                android_version=payload.android_version or "Unknown",
-                sdk_int=payload.sdk_int,
-                app_version=payload.app_version,
-                has_play_services=payload.has_play_services,
-                last_seen_at=now,
-            )
-            db.add(device)
-            db.flush()
-            device_id = device.id
+    device_id = _bind_or_verify_device(
+        db,
+        user=user,
+        fingerprint=payload.device_fingerprint,
+        manufacturer=payload.manufacturer,
+        model=payload.model,
+        android_version=payload.android_version,
+        sdk_int=payload.sdk_int,
+        app_version=payload.app_version,
+        has_play_services=payload.has_play_services,
+        now=now,
+    )
 
     user.last_login_at = now
     tokens = _issue_session_tokens(db, user, device_id=device_id)

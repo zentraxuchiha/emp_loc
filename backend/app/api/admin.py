@@ -300,6 +300,19 @@ def update_employee(
     user = db.get(User, user_id)
     if not user or user.org_id != admin.org_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    if payload.phone is not None and payload.phone.strip():
+        norm = "".join(c for c in payload.phone if c.isdigit())[-10:]
+        if len(norm) == 10:
+            others = db.scalars(
+                select(User).where(User.org_id == admin.org_id, User.id != user.id, User.phone.is_not(None))
+            ).all()
+            for o in others:
+                o_norm = "".join(c for c in (o.phone or "") if c.isdigit())[-10:]
+                if o_norm == norm:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This mobile number is already assigned to another employee.",
+                    )
     for field_name in ("full_name", "phone", "employee_code", "department", "is_active"):
         val = getattr(payload, field_name)
         if val is not None:
