@@ -54,7 +54,19 @@ class AdminDashboardWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
+        val shouldUpdate = when (intent.action) {
+            ACTION_REFRESH -> true
+            ACTION_ZOOM_IN -> {
+                setZoom(context, getZoom(context) + 1)
+                true
+            }
+            ACTION_ZOOM_OUT -> {
+                setZoom(context, getZoom(context) - 1)
+                true
+            }
+            else -> false
+        }
+        if (shouldUpdate) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, AdminDashboardWidget::class.java))
             if (ids.isEmpty()) return
@@ -71,9 +83,27 @@ class AdminDashboardWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.workforceguardian.admin.widget.ACTION_REFRESH"
+        const val ACTION_ZOOM_IN = "com.workforceguardian.admin.widget.ACTION_ZOOM_IN"
+        const val ACTION_ZOOM_OUT = "com.workforceguardian.admin.widget.ACTION_ZOOM_OUT"
+        private const val WIDGET_PREFS = "karmdrishti_admin_widget_prefs"
+        private const val KEY_ZOOM = "map_zoom"
         private const val MAP_W = 640
         private const val MAP_H = 340
-        private const val MAP_ZOOM = 16
+        private const val DEFAULT_ZOOM = 16
+        private const val MIN_ZOOM = 12
+        private const val MAX_ZOOM = 18
+
+        private fun getZoom(context: Context): Int =
+            context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_ZOOM, DEFAULT_ZOOM)
+                .coerceIn(MIN_ZOOM, MAX_ZOOM)
+
+        private fun setZoom(context: Context, zoom: Int) {
+            context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_ZOOM, zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
+                .apply()
+        }
 
         private fun baseViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_admin_dashboard)
@@ -89,16 +119,18 @@ class AdminDashboardWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, launchPi)
             views.setOnClickPendingIntent(R.id.widget_map, launchPi)
 
-            val refreshIntent = Intent(context, AdminDashboardWidget::class.java).apply {
-                action = ACTION_REFRESH
+            fun broadcastPi(action: String, reqCode: Int): PendingIntent {
+                val i = Intent(context, AdminDashboardWidget::class.java).apply { this.action = action }
+                return PendingIntent.getBroadcast(
+                    context,
+                    reqCode,
+                    i,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
             }
-            val refreshPi = PendingIntent.getBroadcast(
-                context,
-                5102,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_refresh, refreshPi)
+            views.setOnClickPendingIntent(R.id.widget_refresh, broadcastPi(ACTION_REFRESH, 5102))
+            views.setOnClickPendingIntent(R.id.widget_zoom_in, broadcastPi(ACTION_ZOOM_IN, 5103))
+            views.setOnClickPendingIntent(R.id.widget_zoom_out, broadcastPi(ACTION_ZOOM_OUT, 5104))
             return views
         }
 
@@ -139,7 +171,8 @@ class AdminDashboardWidget : AppWidgetProvider() {
 
         private fun renderMapBitmap(
             employees: List<LiveEmployeeSnapshot>,
-            geofences: List<GeofenceResponse>
+            geofences: List<GeofenceResponse>,
+            zoom: Int
         ): Bitmap {
             val bmp = Bitmap.createBitmap(MAP_W, MAP_H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
@@ -152,7 +185,7 @@ class AdminDashboardWidget : AppWidgetProvider() {
             val centerLat = focusEmp?.latitude ?: focusFence?.centerLat ?: 22.803824
             val centerLon = focusEmp?.longitude ?: focusFence?.centerLon ?: 88.813328
 
-            val (centerWorldX, centerWorldY) = latLonToWorldPx(centerLat, centerLon, MAP_ZOOM)
+            val (centerWorldX, centerWorldY) = latLonToWorldPx(centerLat, centerLon, zoom)
             val topLeftX = centerWorldX - MAP_W / 2.0
             val topLeftY = centerWorldY - MAP_H / 2.0
 
@@ -161,26 +194,26 @@ class AdminDashboardWidget : AppWidgetProvider() {
             val minTileY = floor(topLeftY / 256.0).toInt()
             val maxTileY = floor((topLeftY + MAP_H) / 256.0).toInt()
 
-            val tileCount = 1 shl MAP_ZOOM
+            val tileCount = 1 shl zoom
             for (tx in minTileX..maxTileX) {
                 for (ty in minTileY..maxTileY) {
                     if (ty < 0 || ty >= tileCount) continue
                     val wrappedX = ((tx % tileCount) + tileCount) % tileCount
-                    val tileBmp = fetchTile(MAP_ZOOM, wrappedX, ty) ?: continue
+                    val tileBmp = fetchTile(zoom, wrappedX, ty) ?: continue
                     val drawX = (tx * 256.0 - topLeftX).toFloat()
                     val drawY = (ty * 256.0 - topLeftY).toFloat()
                     canvas.drawBitmap(tileBmp, drawX, drawY, null)
                 }
             }
 
-            val metersPerPx = 156543.03392 * cos(centerLat * PI / 180.0) / 2.0.pow(MAP_ZOOM)
+            val metersPerPx = 156543.03392 * cos(centerLat * PI / 180.0) / 2.0.pow(zoom)
 
             // Draw geofence circles (Primary Red, Secondary Black)
             for (fence in geofences) {
                 val fLat = fence.centerLat ?: continue
                 val fLon = fence.centerLon ?: continue
                 val fRad = fence.radiusMeters ?: continue
-                val (wx, wy) = latLonToWorldPx(fLat, fLon, MAP_ZOOM)
+                val (wx, wy) = latLonToWorldPx(fLat, fLon, zoom)
                 val cx = (wx - topLeftX).toFloat()
                 val cy = (wy - topLeftY).toFloat()
                 val rPx = (fRad / metersPerPx).toFloat().coerceAtLeast(8f)
@@ -212,7 +245,7 @@ class AdminDashboardWidget : AppWidgetProvider() {
             for (emp in employees) {
                 val eLat = emp.latitude ?: continue
                 val eLon = emp.longitude ?: continue
-                val (wx, wy) = latLonToWorldPx(eLat, eLon, MAP_ZOOM)
+                val (wx, wy) = latLonToWorldPx(eLat, eLon, zoom)
                 val cx = (wx - topLeftX).toFloat()
                 val cy = (wy - topLeftY).toFloat()
                 val dotColor = when (emp.trackingStatus) {
@@ -272,12 +305,13 @@ class AdminDashboardWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_stale, stats.staleTracking.toString())
                 views.setTextViewText(R.id.widget_alerts, stats.openAlerts.toString())
                 views.setTextViewText(R.id.widget_updated, timeLabel())
-                val mapBmp = renderMapBitmap(employees, geofences)
+                val zoom = getZoom(context)
+                val mapBmp = renderMapBitmap(employees, geofences, zoom)
                 views.setImageViewBitmap(R.id.widget_map, mapBmp)
                 val activeCount = employees.count { it.trackingStatus == "tracking" }
                 views.setTextViewText(
                     R.id.widget_status,
-                    if (activeCount > 0) "$activeCount active on map • Tap to open" else "Tap map to open Admin"
+                    if (activeCount > 0) "$activeCount active • Zoom $zoom • Tap map to open" else "Zoom $zoom • Tap map to open"
                 )
             }.onFailure {
                 views.setTextViewText(R.id.widget_updated, timeLabel())

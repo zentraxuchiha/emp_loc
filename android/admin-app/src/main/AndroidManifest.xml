@@ -29,6 +29,8 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.workforceguardian.admin.widget.ACTION_REFRESH" />
+                <action android:name="com.workforceguardian.admin.widget.ACTION_ZOOM_IN" />
+                <action android:name="com.workforceguardian.admin.widget.ACTION_ZOOM_OUT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
