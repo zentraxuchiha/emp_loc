@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import desc, select
@@ -33,6 +34,19 @@ from app.services.integrity import evaluate_location_integrity
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/locations", tags=["locations"])
+
+_STATIONARY_DISTANCE_METERS = 15.0
+_STATIONARY_HEARTBEAT_SECONDS = 300.0  # Always insert at least 1 row every 5 min even if idle.
+
+
+def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6_371_000.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lam = math.radians(lon2 - lon1)
+    a = math.sin(d_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2.0) ** 2
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
 @router.post("/batch", response_model=list[LocationPingResponse], status_code=status.HTTP_201_CREATED)
@@ -155,30 +169,54 @@ async def ingest_location_batch(
         )
 
         rec_at = item.recorded_at if item.recorded_at.tzinfo else item.recorded_at.replace(tzinfo=timezone.utc)
-        ping = LocationPing(
-            org_id=auth.org_id,
-            user_id=auth.user.id,
-            device_id=device_id,
-            shift_id=active_shift.id,
-            latitude=item.latitude,
-            longitude=item.longitude,
-            accuracy_meters=item.accuracy_meters,
-            speed_mps=item.speed_mps,
-            bearing_deg=item.bearing_deg,
-            altitude_meters=item.altitude_meters,
-            provider=item.provider,
-            recorded_at=rec_at,
-            received_at=now,
-            gps_enabled=item.gps_enabled,
-            battery_percent=item.battery_percent,
-            is_charging=item.is_charging,
-            network_type=item.network_type,
-            is_mock_location=item.is_mock_location,
-            integrity_score=assessment.score,
-            integrity_flags=assessment.flags,
-        )
-        db.add(ping)
-        db.flush()
+        reused_stationary = False
+        if last_ping is not None and last_ping.shift_id == active_shift.id and assessment.score < 40:
+            last_rec = last_ping.recorded_at if last_ping.recorded_at.tzinfo else last_ping.recorded_at.replace(tzinfo=timezone.utc)
+            elapsed_s = (rec_at - last_rec).total_seconds()
+            moved_m = _haversine_meters(last_ping.latitude, last_ping.longitude, item.latitude, item.longitude)
+            if (
+                0.0 <= elapsed_s < _STATIONARY_HEARTBEAT_SECONDS
+                and moved_m < _STATIONARY_DISTANCE_METERS
+                and last_ping.gps_enabled == item.gps_enabled
+            ):
+                # Keep live status, battery, and timestamp fresh without accumulating duplicate rows.
+                last_ping.recorded_at = rec_at
+                last_ping.received_at = now
+                last_ping.accuracy_meters = item.accuracy_meters
+                last_ping.speed_mps = item.speed_mps
+                last_ping.battery_percent = item.battery_percent
+                last_ping.is_charging = item.is_charging
+                last_ping.network_type = item.network_type
+                last_ping.provider = item.provider
+                ping = last_ping
+                reused_stationary = True
+                db.flush()
+
+        if not reused_stationary:
+            ping = LocationPing(
+                org_id=auth.org_id,
+                user_id=auth.user.id,
+                device_id=device_id,
+                shift_id=active_shift.id,
+                latitude=item.latitude,
+                longitude=item.longitude,
+                accuracy_meters=item.accuracy_meters,
+                speed_mps=item.speed_mps,
+                bearing_deg=item.bearing_deg,
+                altitude_meters=item.altitude_meters,
+                provider=item.provider,
+                recorded_at=rec_at,
+                received_at=now,
+                gps_enabled=item.gps_enabled,
+                battery_percent=item.battery_percent,
+                is_charging=item.is_charging,
+                network_type=item.network_type,
+                is_mock_location=item.is_mock_location,
+                integrity_score=assessment.score,
+                integrity_flags=assessment.flags,
+            )
+            db.add(ping)
+            db.flush()
 
         if assessment.score >= 40:
             db.add(
