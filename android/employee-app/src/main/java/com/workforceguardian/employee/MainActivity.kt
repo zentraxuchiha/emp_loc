@@ -1435,9 +1435,25 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 Text(accDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("COORDINATES", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
-                            Text(coordsDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("COORDINATES", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(coordsDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("SYNC STATUS", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                val syncStatusText = when {
+                                    trackingState.lastError != null -> "Delayed"
+                                    trackingState.isTracking -> "Synced"
+                                    else -> "Idle"
+                                }
+                                Text(
+                                    syncStatusText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (trackingState.lastError == null && trackingState.isTracking) Color(0xFF0F766E) else Color(0xFF334155)
+                                )
+                            }
                         }
                         trackingState.lastError?.let {
                             Surface(
@@ -1451,6 +1467,82 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     color = Color(0xFF334155),
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Compact Device & Readiness Card (minimalist mono green & white)
+                val shiftSim = remember(diagState, activeShiftId) { SimBindingHelper.read(context) }
+                val mfg = diagState.manufacturer.trim()
+                val mdl = diagState.model.trim()
+                val cleanDevice = when {
+                    mfg.isBlank() && mdl.isBlank() -> "Unknown"
+                    mdl.startsWith(mfg, ignoreCase = true) -> mdl
+                    else -> "$mfg $mdl".trim()
+                }
+                val setupReady = diagState.fineLocationGranted &&
+                    diagState.backgroundLocationGranted &&
+                    diagState.gpsEnabled &&
+                    diagState.batteryOptimizationIgnored &&
+                    !diagState.developerOptionsEnabled
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Device & Status",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0F172A)
+                        )
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("DEVICE", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(cleanDevice, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("ANDROID", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(diagState.androidVersion, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("BATTERY", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(
+                                    "${diagState.batteryPercent}%${if (diagState.isCharging == true) " (Charging)" else ""}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF0F172A)
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("NETWORK", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(diagState.networkType, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("SIM", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(
+                                    if (shiftSim.permissionGranted && shiftSim.summary.isNotBlank()) shiftSim.summary else "Pending",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF0F172A)
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("GPS & SETUP", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(
+                                    if (setupReady) "Ready" else "Action needed",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (setupReady) Color(0xFF0F766E) else Color(0xFF475569)
                                 )
                             }
                         }
