@@ -86,6 +86,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.workforceguardian.admin.map.WorkforceMapLibreView
 import com.workforceguardian.admin.widget.AdminDashboardWidget
+import com.workforceguardian.core.location.DailyVisitSummary
+import com.workforceguardian.core.location.HistorySummarizer
 import com.workforceguardian.core.network.AlertResponse
 import com.workforceguardian.core.network.AuditLogResponse
 import com.workforceguardian.core.network.ChangePasswordRequest
@@ -535,7 +537,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var editingEmployeePhone by remember { mutableStateOf("") }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var historyUserId by remember { mutableStateOf<String?>(null) }
-    var history30d by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var history30d by remember { mutableStateOf<List<DailyVisitSummary>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -759,7 +761,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     historyUserId = emp.userId
                                     historyLoading = true
                                     scope.launch {
-                                        runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                                        runCatching {
+                                            val raw = api.getLocationHistory(emp.userId, days = 30)
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                HistorySummarizer.summarize(context, raw, geofences)
+                                            }
+                                        }
                                             .onSuccess { history30d = it }
                                             .onFailure {
                                                 Toast.makeText(context, "Could not load history", Toast.LENGTH_SHORT).show()
@@ -792,25 +799,33 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         )
                         else -> {
                             Text(
-                                "${history30d.size} records in the last 30 days (showing latest 15)",
+                                "${history30d.size} location stop(s) in the last 30 days",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = androidx.compose.ui.graphics.Color(0xFF475569)
                             )
-                            history30d.reversed().take(15).forEach { pt ->
+                            history30d.take(30).forEach { visit ->
                                 Card(
                                     Modifier.fillMaxWidth(),
                                     colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0))
                                 ) {
                                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(
+                                                visit.placeName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = androidx.compose.ui.graphics.Color(0xFF0F172A)
+                                            )
+                                            Text(
+                                                visit.dayLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = androidx.compose.ui.graphics.Color(0xFF2563EB),
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                         Text(
-                                            "${formatLocalTimeShort(pt.recordedAt)} • ±${pt.accuracyMeters.toInt()}m • ${pt.batteryPercent ?: "?"}%",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = androidx.compose.ui.graphics.Color(0xFF0F172A)
-                                        )
-                                        Text(
-                                            "${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)}",
+                                            "${visit.timeRange} • ${"%.5f".format(visit.latitude)}, ${"%.5f".format(visit.longitude)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = androidx.compose.ui.graphics.Color(0xFF64748B)
                                         )

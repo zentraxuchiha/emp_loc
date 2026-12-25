@@ -100,6 +100,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
 import com.workforceguardian.core.diagnostics.SimBindingHelper
+import com.workforceguardian.core.location.DailyVisitSummary
+import com.workforceguardian.core.location.HistorySummarizer
 import com.workforceguardian.core.network.DeviceDiagnosticsRequest
 import com.workforceguardian.core.network.DeviceRegisterRequest
 import com.workforceguardian.core.network.EmailOtpRequest
@@ -789,7 +791,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     val trackingState by LocationTrackingService.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
     var activeShiftId by remember { mutableStateOf(tokenStore.activeShiftId) }
-    var history by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var history by remember { mutableStateOf<List<DailyVisitSummary>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var diagState by remember { mutableStateOf(DeviceDiagnosticsHelper.collect(context)) }
@@ -1061,8 +1063,13 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         if (tab == 2) {
             tokenStore.userId?.let { uid ->
                 historyLoading = true
-                runCatching { api.getLocationHistory(uid, days = 30) }
-                    .onSuccess { history = it }
+                runCatching {
+                    val raw = api.getLocationHistory(uid, days = 30)
+                    val fences = runCatching { api.listGeofences() }.getOrDefault(emptyList())
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        HistorySummarizer.summarize(context, raw, fences)
+                    }
+                }.onSuccess { history = it }
                 historyLoading = false
             }
         }
@@ -1330,24 +1337,20 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     else -> {
                         item {
                             Text(
-                                "${history.size} records (showing latest 100)",
+                                "${history.size} location stop(s) in the last 30 days",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF64748B)
                             )
                         }
-                        items(history.reversed().take(100)) { ping ->
-                            val localTime = runCatching {
-                                val instant = java.time.Instant.parse(
-                                    if (ping.recordedAt.endsWith("Z") || ping.recordedAt.contains("+")) ping.recordedAt else "${ping.recordedAt}Z"
-                                )
-                                java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a")
-                                    .format(instant.atZone(java.time.ZoneId.systemDefault()))
-                            }.getOrElse { ping.recordedAt.take(19).replace("T", " ") }
+                        items(history) { visit ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("${"%.5f".format(ping.latitude)}, ${"%.5f".format(ping.longitude)}  (±${ping.accuracyMeters.toInt()}m)", fontWeight = FontWeight.Medium)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(visit.placeName, fontWeight = FontWeight.SemiBold)
+                                        Text(visit.dayLabel, style = MaterialTheme.typography.bodySmall, color = Color(0xFF0F766E), fontWeight = FontWeight.Medium)
+                                    }
                                     Text(
-                                        "$localTime • Battery ${ping.batteryPercent ?: "?"}%",
+                                        "${visit.timeRange} • ${"%.5f".format(visit.latitude)}, ${"%.5f".format(visit.longitude)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color(0xFF475569)
                                     )
