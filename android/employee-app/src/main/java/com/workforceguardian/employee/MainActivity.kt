@@ -1519,17 +1519,16 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     }
                 } else {
-                    OutlinedButton(
+                    Button(
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         enabled = !isEndingShift,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFF0F172A)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF0F172A)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0F766E),
+                            contentColor = Color.White
                         ),
                         onClick = {
-                            if (isEndingShift) return@OutlinedButton
+                            if (isEndingShift) return@Button
                             scope.launch {
                                 isEndingShift = true
                                 runCatching {
@@ -1548,7 +1547,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     ) {
                         if (isEndingShift) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF0F172A))
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                             Spacer(Modifier.width(8.dp))
                             Text("Ending shift...")
                         } else {
