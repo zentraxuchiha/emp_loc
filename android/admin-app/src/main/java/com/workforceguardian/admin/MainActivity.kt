@@ -534,21 +534,10 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
-                        scope.launch {
-                            runCatching {
-                                api.createGeofence(
-                                    GeofenceCreateRequest(
-                                        name = "HQ Zone ${geofences.size + 1}",
-                                        fenceType = "circle",
-                                        centerLat = 12.9716,
-                                        centerLon = 77.5946,
-                                        radiusMeters = 300.0
-                                    )
-                                )
-                            }.onSuccess { refreshAll() }
-                        }
+                        pickedGeofenceLatLon = 22.8023 to 88.7900
+                        showCreateGeofenceDialog = true
                     }
-                ) { Text("Add Sample Geofence") }
+                ) { Text("Add Geofence (Paste Google Maps Coords)") }
 
                 Spacer(Modifier.height(8.dp))
                 Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
@@ -976,12 +965,24 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     }
 
     if (showCreateGeofenceDialog && pickedGeofenceLatLon != null) {
-        val (lat, lon) = pickedGeofenceLatLon!!
-        var zoneType by remember(lat, lon) { mutableStateOf("primary") }
-        var fenceName by remember(lat, lon) { mutableStateOf("Primary - Equipment Controller") }
-        var radiusMeters by remember(lat, lon) { mutableStateOf(60f) }
+        val (initLat, initLon) = pickedGeofenceLatLon!!
+        var coordsText by remember(initLat, initLon) {
+            mutableStateOf("${"%.6f".format(initLat)}, ${"%.6f".format(initLon)}")
+        }
+        var zoneType by remember(initLat, initLon) { mutableStateOf("primary") }
+        var fenceName by remember(initLat, initLon) { mutableStateOf("Primary - Equipment Controller") }
+        var radiusMeters by remember(initLat, initLon) { mutableStateOf(60f) }
         var saving by remember { mutableStateOf(false) }
         var geoError by remember { mutableStateOf<String?>(null) }
+
+        fun parseLatLon(raw: String): Pair<Double, Double>? {
+            val parts = raw.replace(" ", "").split(",")
+            if (parts.size != 2) return null
+            val lat = parts[0].toDoubleOrNull() ?: return null
+            val lon = parts[1].toDoubleOrNull() ?: return null
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+            return lat to lon
+        }
 
         AlertDialog(
             onDismissRequest = {
@@ -993,10 +994,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             title = { Text("Create Geofence") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Center: ${"%.5f".format(lat)}, ${"%.5f".format(lon)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    OutlinedTextField(
+                        value = coordsText,
+                        onValueChange = { coordsText = it; geoError = null },
+                        label = { Text("Lat, Lon (paste from Google Maps)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
@@ -1042,6 +1045,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Button(
                     enabled = !saving && fenceName.isNotBlank(),
                     onClick = {
+                        val parsed = parseLatLon(coordsText)
+                        if (parsed == null) {
+                            geoError = "Enter valid coordinates like: 22.80234, 88.79012"
+                            return@Button
+                        }
+                        val (lat, lon) = parsed
                         saving = true
                         geoError = null
                         scope.launch {
