@@ -30,6 +30,7 @@ data class RefreshRequest(
 data class GoogleAuthRequest(
     @SerializedName("id_token") val idToken: String,
     val phone: String? = null,
+    @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,
@@ -304,11 +305,27 @@ data class EmailOtpResponse(
     @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 600
 )
 
+data class ChangePasswordRequest(
+    @SerializedName("current_password") val currentPassword: String,
+    @SerializedName("new_password") val newPassword: String
+)
+
+data class ForgotPasswordRequest(
+    val email: String
+)
+
+data class ForgotPasswordVerifyRequest(
+    val email: String,
+    val otp: String,
+    @SerializedName("new_password") val newPassword: String
+)
+
 data class EmailOtpVerifyRequest(
     val email: String,
     val otp: String,
     @SerializedName("full_name") val fullName: String? = null,
     val phone: String? = null,
+    @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,

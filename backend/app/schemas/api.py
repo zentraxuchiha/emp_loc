@@ -48,6 +48,7 @@ class RefreshRequest(BaseModel):
 class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=20)
     phone: Optional[str] = Field(default=None, max_length=32)
+    firebase_phone_id_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)
@@ -63,11 +64,27 @@ class EmailOtpRequest(BaseModel):
     email: EmailStr
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordVerifyRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 class EmailOtpVerifyRequest(BaseModel):
     email: EmailStr
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     full_name: Optional[str] = Field(default=None, max_length=160)
     phone: Optional[str] = Field(default=None, max_length=32)
+    firebase_phone_id_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)

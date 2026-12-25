@@ -32,6 +32,15 @@ interface WorkforceApi {
     @POST("api/v1/auth/email-otp/verify")
     suspend fun verifyEmailOtp(@Body body: EmailOtpVerifyRequest): TokenResponse
 
+    @POST("api/v1/auth/change-password")
+    suspend fun changePassword(@Body body: ChangePasswordRequest)
+
+    @POST("api/v1/auth/forgot-password/request")
+    suspend fun requestPasswordReset(@Body body: ForgotPasswordRequest)
+
+    @POST("api/v1/auth/forgot-password/verify")
+    suspend fun verifyPasswordReset(@Body body: ForgotPasswordVerifyRequest)
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
 
@@ -166,6 +175,8 @@ interface WorkforceApi {
                         path.endsWith("/auth/google") ||
                         path.endsWith("/auth/email-otp/request") ||
                         path.endsWith("/auth/email-otp/verify") ||
+                        path.endsWith("/auth/forgot-password/request") ||
+                        path.endsWith("/auth/forgot-password/verify") ||
                         path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
@@ -181,6 +192,8 @@ interface WorkforceApi {
                         path.endsWith("/auth/google") ||
                         path.endsWith("/auth/email-otp/request") ||
                         path.endsWith("/auth/email-otp/verify") ||
+                        path.endsWith("/auth/forgot-password/request") ||
+                        path.endsWith("/auth/forgot-password/verify") ||
                         path.endsWith("/auth/refresh")
                     ) {
                         return@authenticator null

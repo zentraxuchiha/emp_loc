@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     google_play_integrity_package_name: str = "com.workforceguardian.employee"
     google_play_integrity_expected_cert_sha256: str = ""
     google_web_client_id: str = "920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com"
+    firebase_project_id: str = "karmdrishti-24f2e"
 
     # Optional SMTP settings for Employee Email OTP sign-in (e.g. Gmail App Password)
     smtp_host: str = ""

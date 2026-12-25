@@ -39,8 +39,11 @@ from app.models.entities import (
     new_id,
 )
 from app.schemas.api import (
+    ChangePasswordRequest,
     EmailOtpRequest,
     EmailOtpVerifyRequest,
+    ForgotPasswordRequest,
+    ForgotPasswordVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
     RefreshRequest,
@@ -51,6 +54,54 @@ from app.schemas.api import (
 from app.services.audit import record_audit_log
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+async def _verify_firebase_phone_token(id_token: str) -> str:
+    """Verify a Firebase Auth Phone ID token via Google's public JWKS and return phone_number."""
+    import jwt
+
+    settings = get_settings()
+    project_id = settings.firebase_project_id
+    if not project_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Firebase Phone Auth is not configured on the server.",
+        )
+    try:
+        header = jwt.get_unverified_header(id_token)
+        kid = header.get("kid")
+        if not kid:
+            raise ValueError("Missing kid header")
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+            )
+        if res.status_code != 200:
+            raise ValueError("Could not fetch Firebase JWKS")
+        jwks = res.json().get("keys", [])
+        jwk_data = next((k for k in jwks if k.get("kid") == kid), None)
+        if not jwk_data:
+            raise ValueError("Signing key not found")
+        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(jwk_data)
+        claims = jwt.decode(
+            id_token,
+            key=public_key,
+            algorithms=["RS256"],
+            audience=project_id,
+            issuer=f"https://securetoken.google.com/{project_id}",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired SMS verification token.",
+        )
+    phone_number = (claims.get("phone_number") or "").strip()
+    if not phone_number:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verified token does not include a phone number.",
+        )
+    return phone_number
 
 
 def _normalize_phone_digits(raw: str | None) -> str:
@@ -423,7 +474,10 @@ async def google_sign_in(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
-        clean_phone = (payload.phone or "").strip()
+        if payload.firebase_phone_id_token:
+            clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
+        else:
+            clean_phone = (payload.phone or "").strip()
         if sum(c.isdigit() for c in clean_phone) < 10:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -588,7 +642,7 @@ def request_email_otp(payload: EmailOtpRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/email-otp/verify", response_model=TokenResponse)
-def verify_email_otp(
+async def verify_email_otp(
     payload: EmailOtpVerifyRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -637,7 +691,10 @@ def verify_email_otp(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
-        clean_phone = (payload.phone or "").strip()
+        if payload.firebase_phone_id_token:
+            clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
+        else:
+            clean_phone = (payload.phone or "").strip()
         if sum(c.isdigit() for c in clean_phone) < 10:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -735,6 +792,121 @@ def verify_email_otp(
     )
     db.commit()
     return tokens
+
+
+# ---------- Admin Password Reset (Change & Forgot via Email OTP) ----------
+_RESET_OTP_STORE: dict[str, dict] = {}
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, auth.user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect.")
+    auth.user.password_hash = hash_password(payload.new_password)
+    now = datetime.now(timezone.utc)
+    # Revoke existing refresh tokens so old sessions must sign in with the new password.
+    active_tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == auth.user.id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for rt in active_tokens:
+        rt.revoked_at = now
+    record_audit_log(
+        db,
+        org_id=auth.org_id,
+        actor_user_id=auth.user.id,
+        action="auth.change_password",
+        target_type="user",
+        target_id=auth.user.id,
+        ip_address=get_client_ip(request),
+    )
+    db.commit()
+    return {"status": "password_updated"}
+
+
+@router.post("/forgot-password/request")
+def request_password_reset(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.lower().strip()
+    now = datetime.now(timezone.utc)
+    expired = [k for k, v in _RESET_OTP_STORE.items() if v["expires_at"] < now]
+    for k in expired:
+        _RESET_OTP_STORE.pop(k, None)
+
+    client_ip = get_client_ip(request) or "unknown"
+    allowed, retry_after = rate_limiter.check(f"pwreset:{client_ip}", 5, 300)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many reset requests. Retry in {retry_after}s.",
+        )
+
+    user = db.scalar(select(User).where(User.email == email, User.role == UserRole.ADMIN.value))
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No administrator account found for that email.",
+        )
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    _send_otp_email(email, code)
+    _RESET_OTP_STORE[email] = {
+        "hash": hash_token(f"reset:{email}:{code}"),
+        "expires_at": now + timedelta(seconds=_OTP_TTL_SECONDS),
+        "attempts": 0,
+    }
+    return {"status": "sent", "expires_in_seconds": _OTP_TTL_SECONDS}
+
+
+@router.post("/forgot-password/verify")
+def verify_password_reset(
+    payload: ForgotPasswordVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.lower().strip()
+    entry = _RESET_OTP_STORE.get(email)
+    now = datetime.now(timezone.utc)
+    if not entry or entry["expires_at"] < now:
+        _RESET_OTP_STORE.pop(email, None)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset code expired or not found.")
+    if entry["attempts"] >= _OTP_MAX_ATTEMPTS:
+        _RESET_OTP_STORE.pop(email, None)
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many invalid attempts. Request a new code.")
+
+    if not hmac.compare_digest(entry["hash"], hash_token(f"reset:{email}:{payload.otp}")):
+        entry["attempts"] += 1
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid reset code.")
+
+    _RESET_OTP_STORE.pop(email, None)
+    user = db.scalar(select(User).where(User.email == email, User.role == UserRole.ADMIN.value))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Administrator account not found.")
+
+    user.password_hash = hash_password(payload.new_password)
+    active_tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for rt in active_tokens:
+        rt.revoked_at = now
+    record_audit_log(
+        db,
+        org_id=user.org_id,
+        actor_user_id=user.id,
+        action="auth.forgot_password_reset",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+    )
+    db.commit()
+    return {"status": "password_reset"}
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

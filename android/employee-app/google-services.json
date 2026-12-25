@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "988028067471",
+    "project_id": "karmdrishti-24f2e",
+    "storage_bucket": "karmdrishti-24f2e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:988028067471:android:3428635d79c09d00e31afa",
+        "android_client_info": {
+          "package_name": "com.workforceguardian.employee"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_0ZwyOXQYYy4y87wNslO-eR7uXYAtA3Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

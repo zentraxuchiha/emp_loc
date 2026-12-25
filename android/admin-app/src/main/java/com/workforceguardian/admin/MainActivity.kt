@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
@@ -87,10 +88,13 @@ import com.workforceguardian.admin.map.WorkforceMapLibreView
 import com.workforceguardian.admin.widget.AdminDashboardWidget
 import com.workforceguardian.core.network.AlertResponse
 import com.workforceguardian.core.network.AuditLogResponse
+import com.workforceguardian.core.network.ChangePasswordRequest
 import com.workforceguardian.core.network.CreateInvitationRequest
 import com.workforceguardian.core.network.DashboardStatsResponse
 import com.workforceguardian.core.network.DeviceRevokeRequest
 import com.workforceguardian.core.network.EmployeeUpdateRequest
+import com.workforceguardian.core.network.ForgotPasswordRequest
+import com.workforceguardian.core.network.ForgotPasswordVerifyRequest
 import com.workforceguardian.core.network.GeofenceCreateRequest
 import com.workforceguardian.core.network.GeofenceResponse
 import com.workforceguardian.core.network.IntegrityEventResponse
@@ -236,6 +240,8 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var isSigningIn by remember { mutableStateOf(false) }
+    var showForgotDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Scaffold(topBar = { TopAppBar(title = { Text("KarmDrishti — Admin") }) }) { padding ->
         Column(
@@ -313,7 +319,110 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                     Text("Sign In")
                 }
             }
+            TextButton(
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isSigningIn,
+                onClick = { showForgotDialog = true }
+            ) { Text("Forgot password?") }
         }
+    }
+
+    if (showForgotDialog) {
+        var resetEmail by remember { mutableStateOf(email) }
+        var resetCode by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var codeSent by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(false) }
+        var resetError by remember { mutableStateOf<String?>(null) }
+        var resetInfo by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!busy) showForgotDialog = false },
+            title = { Text("Reset Admin Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = resetEmail,
+                        onValueChange = { resetEmail = it; resetError = null },
+                        label = { Text("Admin Email") },
+                        enabled = !busy && !codeSent,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (codeSent) {
+                        OutlinedTextField(
+                            value = resetCode,
+                            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) resetCode = it },
+                            label = { Text("6-digit verification code") },
+                            enabled = !busy,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newPass,
+                            onValueChange = { newPass = it },
+                            label = { Text("New Password (min 10 chars)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            enabled = !busy,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    resetInfo?.let { Text(it, color = StatusLiveGreen, style = MaterialTheme.typography.bodySmall) }
+                    resetError?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && if (!codeSent) resetEmail.contains("@") else (resetCode.length == 6 && newPass.length >= 10),
+                    onClick = {
+                        busy = true
+                        resetError = null
+                        resetInfo = null
+                        scope.launch {
+                            val api = WorkforceApi.create(tokenStore)
+                            if (!codeSent) {
+                                runCatching { api.requestPasswordReset(ForgotPasswordRequest(resetEmail.trim())) }
+                                    .onSuccess {
+                                        codeSent = true
+                                        resetInfo = "Verification code sent to ${resetEmail.trim()}."
+                                    }
+                                    .onFailure { err ->
+                                        resetError = err.message ?: "Could not send reset code."
+                                    }
+                            } else {
+                                runCatching {
+                                    api.verifyPasswordReset(
+                                        ForgotPasswordVerifyRequest(
+                                            email = resetEmail.trim(),
+                                            otp = resetCode.trim(),
+                                            newPassword = newPass
+                                        )
+                                    )
+                                }.onSuccess {
+                                    Toast.makeText(context, "Password reset! Sign in now.", Toast.LENGTH_SHORT).show()
+                                    email = resetEmail.trim()
+                                    password = ""
+                                    showForgotDialog = false
+                                }.onFailure { err ->
+                                    resetError = err.message ?: "Password reset failed."
+                                }
+                            }
+                            busy = false
+                        }
+                    }
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                    } else {
+                        Text(if (!codeSent) "Send Code" else "Reset Password")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showForgotDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -424,6 +533,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var showCreateGeofenceDialog by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
     var editingEmployeePhone by remember { mutableStateOf("") }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -495,6 +605,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             TopAppBar(
                 title = { Text(if (tab == 0) "Admin" else "KarmDrishti Admin") },
                 actions = {
+                    IconButton(onClick = { showChangePasswordDialog = true }) {
+                        Icon(Icons.Default.LockReset, contentDescription = "Change Password")
+                    }
                     IconButton(enabled = !isRefreshing, onClick = { refreshAll() }) {
                         if (isRefreshing) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1019,6 +1132,85 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        var currentPass by remember { mutableStateOf("") }
+        var newPass by remember { mutableStateOf("") }
+        var confirmPass by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var pwError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!busy) showChangePasswordDialog = false },
+            title = { Text("Change Admin Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentPass,
+                        onValueChange = { currentPass = it; pwError = null },
+                        label = { Text("Current Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = !busy,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPass,
+                        onValueChange = { newPass = it; pwError = null },
+                        label = { Text("New Password (min 10 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = !busy,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPass,
+                        onValueChange = { confirmPass = it; pwError = null },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = !busy,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pwError?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && currentPass.isNotEmpty() && newPass.length >= 10,
+                    onClick = {
+                        if (newPass != confirmPass) {
+                            pwError = "New passwords do not match."
+                            return@Button
+                        }
+                        busy = true
+                        pwError = null
+                        scope.launch {
+                            runCatching {
+                                api.changePassword(ChangePasswordRequest(currentPass, newPass))
+                            }.onSuccess {
+                                Toast.makeText(context, "Password updated. Sign in again.", Toast.LENGTH_SHORT).show()
+                                showChangePasswordDialog = false
+                                onLogout()
+                            }.onFailure { err ->
+                                pwError = err.message ?: "Failed to update password."
+                            }
+                            busy = false
+                        }
+                    }
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                    } else {
+                        Text("Update Password")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showChangePasswordDialog = false }) { Text("Cancel") }
             }
         )
     }

@@ -90,6 +90,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import java.util.concurrent.TimeUnit
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
@@ -202,6 +208,12 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
 
     var consentChecked by remember { mutableStateOf(false) }
     var mobileNumber by remember { mutableStateOf("") }
+    var smsVerificationId by remember { mutableStateOf<String?>(null) }
+    var smsCode by remember { mutableStateOf("") }
+    var smsSending by remember { mutableStateOf(false) }
+    var smsVerifying by remember { mutableStateOf(false) }
+    var verifiedPhoneToken by remember { mutableStateOf<String?>(null) }
+    var verifiedPhoneDisplay by remember { mutableStateOf<String?>(null) }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var showEmailOtp by remember { mutableStateOf(false) }
     var otpEmail by remember { mutableStateOf("") }
@@ -290,16 +302,24 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         }
                     }
 
-                    // 2. Mandatory Mobile Number BELOW Consent
+                    // 2. Mandatory Mobile Number BELOW Consent (with optional Firebase SMS verification)
                     OutlinedTextField(
                         value = mobileNumber,
                         onValueChange = { input ->
-                            mobileNumber = input.filter { it.isDigit() || it == '+' }.take(15)
+                            val filtered = input.filter { it.isDigit() || it == '+' }.take(15)
+                            if (filtered != mobileNumber) {
+                                mobileNumber = filtered
+                                verifiedPhoneToken = null
+                                verifiedPhoneDisplay = null
+                                smsVerificationId = null
+                                smsCode = ""
+                            }
                             statusMessage = null
                         },
                         label = { Text("Mobile Number *", maxLines = 1) },
                         placeholder = { Text("10-digit number / ১০ সংখ্যার নম্বর", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
+                        enabled = !smsSending && !smsVerifying,
                         shape = RoundedCornerShape(12.dp),
                         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                             unfocusedBorderColor = Color(0xFFE2E8F0),
@@ -308,6 +328,135 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (verifiedPhoneToken != null) {
+                        Text(
+                            "✓ Mobile verified via SMS (${verifiedPhoneDisplay ?: mobileNumber})",
+                            color = StatusLiveGreen,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (mobileNumber.count { it.isDigit() } >= 10) {
+                        if (smsVerificationId == null) {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                enabled = !smsSending && !isGoogleLoading && !isOtpLoading,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF0F766E)),
+                                onClick = {
+                                    val act = context as? Activity
+                                    if (act == null) {
+                                        statusMessage = "Unable to start SMS verification."
+                                        return@OutlinedButton
+                                    }
+                                    val digits = mobileNumber.filter { it.isDigit() }
+                                    val e164 = if (mobileNumber.trim().startsWith("+")) {
+                                        mobileNumber.trim()
+                                    } else {
+                                        "+91${digits.takeLast(10)}"
+                                    }
+                                    smsSending = true
+                                    statusMessage = null
+                                    infoMessage = null
+                                    val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+                                        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                                            FirebaseAuth.getInstance().signInWithCredential(credential)
+                                                .addOnSuccessListener { res ->
+                                                    res.user?.getIdToken(false)?.addOnSuccessListener { tokenRes ->
+                                                        verifiedPhoneToken = tokenRes.token
+                                                        verifiedPhoneDisplay = res.user?.phoneNumber ?: e164
+                                                        smsSending = false
+                                                        smsVerifying = false
+                                                        infoMessage = "Mobile number verified."
+                                                    }?.addOnFailureListener { e ->
+                                                        smsSending = false
+                                                        statusMessage = e.message ?: "Failed to read verification token."
+                                                    }
+                                                }
+                                                .addOnFailureListener { e ->
+                                                    smsSending = false
+                                                    statusMessage = e.message ?: "SMS verification failed."
+                                                }
+                                        }
+
+                                        override fun onVerificationFailed(e: FirebaseException) {
+                                            smsSending = false
+                                            statusMessage = e.message ?: "SMS verification failed."
+                                        }
+
+                                        override fun onCodeSent(verificationId: String, token: PhoneAuthProvider.ForceResendingToken) {
+                                            smsVerificationId = verificationId
+                                            smsSending = false
+                                            infoMessage = "SMS code sent to $e164."
+                                        }
+                                    }
+                                    val options = PhoneAuthOptions.newBuilder(FirebaseAuth.getInstance())
+                                        .setPhoneNumber(e164)
+                                        .setTimeout(60L, TimeUnit.SECONDS)
+                                        .setActivity(act)
+                                        .setCallbacks(callbacks)
+                                        .build()
+                                    PhoneAuthProvider.verifyPhoneNumber(options)
+                                }
+                            ) {
+                                if (smsSending) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF0F766E))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Sending SMS...", color = Color(0xFF0F766E))
+                                } else {
+                                    Text("Verify mobile via SMS", color = Color(0xFF0F766E), fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = smsCode,
+                                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) smsCode = it },
+                                    label = { Text("SMS code") },
+                                    singleLine = true,
+                                    enabled = !smsVerifying,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    enabled = !smsVerifying && smsCode.length == 6,
+                                    shape = RoundedCornerShape(10.dp),
+                                    onClick = {
+                                        val vId = smsVerificationId ?: return@Button
+                                        smsVerifying = true
+                                        statusMessage = null
+                                        val cred = PhoneAuthProvider.getCredential(vId, smsCode.trim())
+                                        FirebaseAuth.getInstance().signInWithCredential(cred)
+                                            .addOnSuccessListener { res ->
+                                                res.user?.getIdToken(false)?.addOnSuccessListener { tokenRes ->
+                                                    verifiedPhoneToken = tokenRes.token
+                                                    verifiedPhoneDisplay = res.user?.phoneNumber ?: mobileNumber
+                                                    smsVerifying = false
+                                                    infoMessage = "Mobile number verified."
+                                                }?.addOnFailureListener { e ->
+                                                    smsVerifying = false
+                                                    statusMessage = e.message ?: "Token retrieval failed."
+                                                }
+                                            }
+                                            .addOnFailureListener { e ->
+                                                smsVerifying = false
+                                                statusMessage = e.message ?: "Invalid SMS code."
+                                            }
+                                    }
+                                ) {
+                                    if (smsVerifying) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                                    } else {
+                                        Text("Verify")
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // 3. Authentic Google Sign-In button (Primary Focus)
                     Surface(
@@ -351,6 +500,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                         GoogleAuthRequest(
                                             idToken = googleCred.idToken,
                                             phone = mobileNumber.trim().ifBlank { null },
+                                            firebasePhoneIdToken = verifiedPhoneToken,
                                             consentAccepted = true,
                                             deviceFingerprint = fp,
                                             manufacturer = diag.manufacturer,
@@ -539,6 +689,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                                         otp = otpCode.trim(),
                                                         fullName = otpFullName.trim().ifBlank { null },
                                                         phone = mobileNumber.trim().ifBlank { null },
+                                                        firebasePhoneIdToken = verifiedPhoneToken,
                                                         consentAccepted = true,
                                                         deviceFingerprint = fp,
                                                         manufacturer = diag.manufacturer,
