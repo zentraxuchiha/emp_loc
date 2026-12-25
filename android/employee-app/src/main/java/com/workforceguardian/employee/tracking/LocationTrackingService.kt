@@ -322,6 +322,18 @@ class LocationTrackingService : Service() {
                     stopSelf()
                     return
                 }
+                if (errBody?.contains("active authorized shift", ignoreCase = true) == true) {
+                    // Admin force-ended the shift: clear local shift and stop GPS tracking immediately.
+                    tokenStore.activeShiftId = null
+                    pendingPings.clear()
+                    _state.value = TrackingRuntimeState(
+                        isTracking = false,
+                        providerMode = "paused",
+                        lastError = "Shift ended by administrator."
+                    )
+                    stopTrackingAndSelf()
+                    return
+                }
             }
             _state.value = _state.value.copy(
                 lastError = "Sync delayed (queued ${pendingPings.size}): ${friendlyApiError(e, "Server temporarily unavailable.")}"

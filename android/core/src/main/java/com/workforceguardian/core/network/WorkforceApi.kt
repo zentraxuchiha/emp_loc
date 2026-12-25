@@ -191,6 +191,9 @@ interface WorkforceApi {
     @POST("api/v1/admin/employees/{userId}/reject")
     suspend fun rejectEmployee(@Path("userId") userId: String)
 
+    @POST("api/v1/admin/employees/{userId}/end-shift")
+    suspend fun forceEndEmployeeShift(@Path("userId") userId: String): ForceEndShiftResponse
+
     @PATCH("api/v1/admin/employees/{userId}")
     suspend fun updateEmployee(
         @Path("userId") userId: String,

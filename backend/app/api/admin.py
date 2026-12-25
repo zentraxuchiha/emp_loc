@@ -433,6 +433,56 @@ def run_retention_cleanup(
     return {"retention_days": retention_days, "deleted_rows": deleted}
 
 
+@router.post("/employees/{user_id}/end-shift")
+def force_end_employee_shift(
+    user_id: str,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Force-end an employee's active shift to pause tracking and stop new ping storage."""
+    user = db.get(User, user_id)
+    if not user or user.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+
+    now = datetime.now(timezone.utc)
+    active_shifts = db.scalars(
+        select(Shift).where(
+            Shift.org_id == admin.org_id,
+            Shift.user_id == user.id,
+            Shift.status == ShiftStatus.ACTIVE.value,
+        )
+    ).all()
+    for s in active_shifts:
+        s.status = ShiftStatus.ENDED.value
+        s.ended_at = now
+
+    open_stale = db.scalars(
+        select(Alert).where(
+            Alert.org_id == admin.org_id,
+            Alert.user_id == user.id,
+            Alert.alert_type.in_(["stale_location", "signal_lost"]),
+            Alert.status == AlertStatus.OPEN.value,
+        )
+    ).all()
+    for a in open_stale:
+        a.status = AlertStatus.RESOLVED.value
+        a.resolved_at = now
+
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="employee.force_end_shift",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": user.email, "ended_shifts": len(active_shifts)},
+    )
+    db.commit()
+    return {"status": "ended", "ended_shifts": len(active_shifts)}
+
+
 @router.get("/sms-queue", response_model=list[SmsQueueItemResponse])
 def claim_pending_sms_queue(
     admin: AuthContext = Depends(require_admin),

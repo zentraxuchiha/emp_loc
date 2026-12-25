@@ -1721,6 +1721,30 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         onClick = { confirmDeleteEmployee = emp }
                     ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
                 }
+                if (emp.shiftActive) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        onClick = {
+                            scope.launch {
+                                runCatching { api.forceEndEmployeeShift(emp.userId) }
+                                    .onSuccess { res ->
+                                        Toast.makeText(
+                                            context,
+                                            if (res.endedShifts > 0) "Shift ended & tracking paused for ${emp.fullName}" else "No active shift found",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        selectedEmployee = null
+                                        refreshAll()
+                                    }
+                                    .onFailure { err ->
+                                        Toast.makeText(context, friendlyApiError(err, "Failed to end shift."), Toast.LENGTH_SHORT).show()
+                                    }
+                            }
+                        }
+                    ) { Text("End Shift (Pause Tracking)", fontWeight = FontWeight.SemiBold) }
+                }
             }
         }
     }

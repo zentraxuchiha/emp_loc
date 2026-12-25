@@ -296,6 +296,11 @@ data class EmployeeUpdateRequest(
     @SerializedName("is_active") val isActive: Boolean? = null
 )
 
+data class ForceEndShiftResponse(
+    val status: String,
+    @SerializedName("ended_shifts") val endedShifts: Int = 0
+)
+
 data class EmailOtpRequest(
     val email: String
 )
