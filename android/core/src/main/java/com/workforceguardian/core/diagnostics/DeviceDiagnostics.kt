@@ -168,10 +168,12 @@ object DeviceDiagnosticsHelper {
             )
             m.contains("vivo") || m.contains("iqoo") -> OemGuidance(
                 "vivo / iQOO (FuntouchOS / OriginOS)",
-                "FuntouchOS restricts background power consumption by default.",
+                "FuntouchOS stops background apps when swiped from Recents unless Autostart and High Background Power are allowed.",
                 listOf(
-                    "Open App Info > Battery > choose 'Unrestricted' or 'High background power usage'.",
-                    "Verify Location permission is 'Allow all the time'."
+                    "Open App Info > Battery > select 'Unrestricted' / 'Allow high background power consumption'.",
+                    "In iManager / Settings > Apps > Autostart, enable 'Autostart' for KarmDrishti.",
+                    "Open Recent Apps, pull down/tap the app icon menu, and Lock KarmDrishti while on shift.",
+                    "Verify Location permission is 'Allow all the time' with Precise Location ON."
                 )
             )
             m.contains("tecno") || m.contains("infinix") || m.contains("itel") -> OemGuidance(

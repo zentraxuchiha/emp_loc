@@ -15,6 +15,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.common.ConnectionResult
@@ -248,6 +249,10 @@ class LocationTrackingService : Service() {
     private suspend fun flushPending(diag: com.workforceguardian.core.diagnostics.DiagnosticsSnapshot) {
         if (pendingPings.isEmpty() || isFlushing) return
         isFlushing = true
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KarmDrishti::LocationFlush")
+        wakeLock.setReferenceCounted(false)
+        runCatching { wakeLock.acquire(15_000L) }
         val batch = pendingPings.toList()
         try {
             api.uploadLocations(
@@ -305,10 +310,23 @@ class LocationTrackingService : Service() {
             _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): ${e.message}")
         } finally {
             isFlushing = false
+            runCatching { if (wakeLock.isHeld) wakeLock.release() }
         }
     }
 
     private fun stopTrackingAndSelf() {
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val cancelIntent = Intent(applicationContext, BootAndRestartReceiver::class.java).apply {
+            action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
+        }
+        val pending = PendingIntent.getBroadcast(
+            applicationContext,
+            4102,
+            cancelIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+        )
+        if (pending != null) am.cancel(pending)
+
         fusedCallback?.let { cb -> fusedClient?.removeLocationUpdates(cb) }
         fallbackListener?.let { listener -> locationManager?.removeUpdates(listener) }
         _state.value = TrackingRuntimeState(isTracking = false, providerMode = "stopped", lastSyncTime = tokenStore.lastSyncIso)
@@ -317,22 +335,22 @@ class LocationTrackingService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // If user swipes the app away from Recents during an active shift,
-        // schedule a foreground-service restart so tracking continues reliably.
+        // On older vivo/Xiaomi/OPPO phones, swiping from Recents can kill the service.
+        // Schedule an Doze-aware restart broadcast so tracking resumes during active shifts.
         if (!tokenStore.activeShiftId.isNullOrBlank()) {
-            val restartIntent = Intent(applicationContext, LocationTrackingService::class.java).apply {
-                action = ACTION_START
+            val restartIntent = Intent(applicationContext, BootAndRestartReceiver::class.java).apply {
+                action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
             }
-            val pending = PendingIntent.getForegroundService(
+            val pending = PendingIntent.getBroadcast(
                 applicationContext,
                 4102,
                 restartIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.set(
+            am.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 2_000L,
+                SystemClock.elapsedRealtime() + 1_500L,
                 pending
             )
         }
