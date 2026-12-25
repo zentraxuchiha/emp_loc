@@ -13,8 +13,68 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import java.io.File
+
+data class SimSnapshot(
+    val permissionGranted: Boolean,
+    val hasActiveSim: Boolean,
+    val signature: String,
+    val summary: String
+)
+
+object SimBindingHelper {
+    @Suppress("MissingPermission")
+    fun read(context: Context): SimSnapshot {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            return SimSnapshot(
+                permissionGranted = false,
+                hasActiveSim = true,
+                signature = "",
+                summary = "permission_not_granted"
+            )
+        }
+        return runCatching {
+            val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+            val subs = sm.activeSubscriptionInfoList.orEmpty().sortedBy { it.simSlotIndex }
+            if (subs.isEmpty()) {
+                SimSnapshot(
+                    permissionGranted = true,
+                    hasActiveSim = false,
+                    signature = "",
+                    summary = "No SIM detected"
+                )
+            } else {
+                val sig = subs.joinToString("|") { info ->
+                    val carrier = (info.carrierName?.toString() ?: "SIM").trim()
+                    "${info.simSlotIndex}:${info.subscriptionId}:$carrier"
+                }
+                val summary = subs.joinToString(", ") { info ->
+                    val carrier = (info.carrierName?.toString() ?: "SIM").trim()
+                    "SIM${info.simSlotIndex + 1}: $carrier"
+                }
+                SimSnapshot(
+                    permissionGranted = true,
+                    hasActiveSim = true,
+                    signature = sig,
+                    summary = summary
+                )
+            }
+        }.getOrElse {
+            SimSnapshot(
+                permissionGranted = true,
+                hasActiveSim = true,
+                signature = "",
+                summary = "unavailable"
+            )
+        }
+    }
+}
 
 data class DiagnosticsSnapshot(
     val manufacturer: String,

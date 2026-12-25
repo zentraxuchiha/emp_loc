@@ -48,6 +48,14 @@ class TokenStore(context: Context) {
         get() = prefs.getBoolean(KEY_CONSENT_ACCEPTED, false)
         set(value) = prefs.edit().putBoolean(KEY_CONSENT_ACCEPTED, value).apply()
 
+    var boundSimSignature: String?
+        get() = prefs.getString(KEY_BOUND_SIM_SIG, null)
+        set(value) = prefs.edit().putString(KEY_BOUND_SIM_SIG, value).apply()
+
+    var boundSimSummary: String?
+        get() = prefs.getString(KEY_BOUND_SIM_SUMMARY, null)
+        set(value) = prefs.edit().putString(KEY_BOUND_SIM_SUMMARY, value).apply()
+
     fun getOrCreateDeviceFingerprint(): String {
         val existing = prefs.getString(KEY_DEVICE_FP, null)
         if (!existing.isNullOrBlank()) return existing
@@ -97,5 +105,7 @@ class TokenStore(context: Context) {
         private const val KEY_ACTIVE_SHIFT_ID = "active_shift_id"
         private const val KEY_LAST_SYNC = "last_sync"
         private const val KEY_CONSENT_ACCEPTED = "consent_accepted"
+        private const val KEY_BOUND_SIM_SIG = "bound_sim_sig"
+        private const val KEY_BOUND_SIM_SUMMARY = "bound_sim_summary"
     }
 }

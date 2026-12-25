@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_client_ip, get_current_auth, require_admin
 from app.core.database import get_db
-from app.models.entities import AlertSeverity, AlertType, Device, RefreshToken, User
+from app.models.entities import AlertSeverity, AlertType, Device, IntegrityEvent, RefreshToken, User
 from app.schemas.api import (
     DeviceDiagnosticsRequest,
     DeviceRegisterRequest,
@@ -151,6 +151,31 @@ def update_device_diagnostics(
             severity=AlertSeverity.CRITICAL.value,
             title=f"Location permission revoked: {auth.user.full_name}",
             message=f"{auth.user.full_name}'s device revoked location permission.",
+        )
+
+    if payload.sim_present is False or payload.sim_changed is True:
+        reason = "SIM card removed" if payload.sim_present is False else "SIM card changed"
+        signal = "sim_removed" if payload.sim_present is False else "sim_changed"
+        summary_suffix = f" ({payload.sim_summary})" if payload.sim_summary else ""
+        create_alert(
+            db,
+            org_id=auth.org_id,
+            user_id=auth.user.id,
+            device_id=device.id,
+            alert_type=AlertType.INTEGRITY_RISK.value,
+            severity=AlertSeverity.CRITICAL.value,
+            title=f"{reason}: {auth.user.full_name}",
+            message=f"{auth.user.full_name}'s device reported {reason.lower()}{summary_suffix}. Tracking is blocked until verified.",
+        )
+        db.add(
+            IntegrityEvent(
+                org_id=auth.org_id,
+                user_id=auth.user.id,
+                device_id=device.id,
+                risk_score=90,
+                signals=[signal],
+                details={"sim_summary": payload.sim_summary},
+            )
         )
 
     db.commit()

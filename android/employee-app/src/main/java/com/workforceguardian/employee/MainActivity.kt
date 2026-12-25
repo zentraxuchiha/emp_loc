@@ -93,6 +93,8 @@ import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
+import com.workforceguardian.core.diagnostics.SimBindingHelper
+import com.workforceguardian.core.network.DeviceDiagnosticsRequest
 import com.workforceguardian.core.network.DeviceRegisterRequest
 import com.workforceguardian.core.network.EmailOtpRequest
 import com.workforceguardian.core.network.EmailOtpVerifyRequest
@@ -624,6 +626,90 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var devModeBlocked by remember { mutableStateOf(diagState.developerOptionsEnabled) }
     var mockPopupMessage by remember { mutableStateOf<String?>(null) }
     var revokedPopup by remember { mutableStateOf(false) }
+    var simAlertMessage by remember { mutableStateOf<String?>(null) }
+    var simAlertReported by remember { mutableStateOf(false) }
+
+    fun evaluateSimIntegrity(bindIfEmpty: Boolean): Boolean {
+        val sim = SimBindingHelper.read(context)
+        if (!sim.permissionGranted) return true
+        val bound = tokenStore.boundSimSignature
+        if (!sim.hasActiveSim) {
+            simAlertMessage = "No SIM card detected in this phone. Insert your registered SIM card to resume tracking.\n\nএই ফোনে কোনো সিম কার্ড পাওয়া যায়নি। ট্র্যাকিং চালু রাখতে আপনার নিবন্ধিত সিম কার্ডটি প্রবেশ করান।"
+            if (!simAlertReported) {
+                simAlertReported = true
+                tokenStore.deviceId?.let { devId ->
+                    scope.launch {
+                        runCatching {
+                            val d = DeviceDiagnosticsHelper.collect(context)
+                            WorkforceApi.create(tokenStore).updateDiagnostics(
+                                devId,
+                                DeviceDiagnosticsRequest(
+                                    gpsEnabled = d.gpsEnabled,
+                                    locationPermissionGranted = d.fineLocationGranted && d.backgroundLocationGranted,
+                                    backgroundPermissionGranted = d.backgroundLocationGranted,
+                                    batteryOptimizationIgnored = d.batteryOptimizationIgnored,
+                                    batteryPercent = d.batteryPercent,
+                                    isCharging = d.isCharging,
+                                    networkType = d.networkType,
+                                    isRootedReported = d.isRootedIndicator,
+                                    manufacturer = d.manufacturer,
+                                    androidVersion = d.androidVersion,
+                                    simPresent = false,
+                                    simChanged = false,
+                                    simSummary = sim.summary
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            LocationTrackingService.stop(context)
+            return false
+        }
+        if (bound.isNullOrBlank()) {
+            if (bindIfEmpty && sim.signature.isNotBlank()) {
+                tokenStore.boundSimSignature = sim.signature
+                tokenStore.boundSimSummary = sim.summary
+            }
+            return true
+        }
+        if (sim.signature.isNotBlank() && sim.signature != bound) {
+            simAlertMessage = "SIM card changed (${sim.summary}). Tracking is locked until verified by your administrator.\n\nসিম কার্ড পরিবর্তন হয়েছে (${sim.summary})। অ্যাডমিন যাচাই না করা পর্যন্ত ট্র্যাকিং বন্ধ থাকবে।"
+            if (!simAlertReported) {
+                simAlertReported = true
+                tokenStore.deviceId?.let { devId ->
+                    scope.launch {
+                        runCatching {
+                            val d = DeviceDiagnosticsHelper.collect(context)
+                            WorkforceApi.create(tokenStore).updateDiagnostics(
+                                devId,
+                                DeviceDiagnosticsRequest(
+                                    gpsEnabled = d.gpsEnabled,
+                                    locationPermissionGranted = d.fineLocationGranted && d.backgroundLocationGranted,
+                                    backgroundPermissionGranted = d.backgroundLocationGranted,
+                                    batteryOptimizationIgnored = d.batteryOptimizationIgnored,
+                                    batteryPercent = d.batteryPercent,
+                                    isCharging = d.isCharging,
+                                    networkType = d.networkType,
+                                    isRootedReported = d.isRootedIndicator,
+                                    manufacturer = d.manufacturer,
+                                    androidVersion = d.androidVersion,
+                                    simPresent = true,
+                                    simChanged = true,
+                                    simSummary = sim.summary
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            LocationTrackingService.stop(context)
+            return false
+        }
+        simAlertMessage = null
+        simAlertReported = false
+        return true
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
@@ -632,7 +718,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 val fresh = DeviceDiagnosticsHelper.collect(context)
                 diagState = fresh
                 devModeBlocked = fresh.developerOptionsEnabled
-                val ok = fresh.fineLocationGranted &&
+                val simOk = evaluateSimIntegrity(bindIfEmpty = false)
+                val ok = simOk && fresh.fineLocationGranted &&
                     fresh.backgroundLocationGranted &&
                     fresh.gpsEnabled &&
                     fresh.batteryOptimizationIgnored &&
@@ -744,7 +831,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             val fresh = DeviceDiagnosticsHelper.collect(context)
             diagState = fresh
             devModeBlocked = fresh.developerOptionsEnabled
-            val ok = fresh.fineLocationGranted &&
+            val simOk = evaluateSimIntegrity(bindIfEmpty = false)
+            val ok = simOk && fresh.fineLocationGranted &&
                 fresh.backgroundLocationGranted &&
                 fresh.gpsEnabled &&
                 fresh.batteryOptimizationIgnored &&
@@ -798,7 +886,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null || showRequirementsPopup
+    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null || simAlertMessage != null || showRequirementsPopup
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
@@ -896,6 +984,9 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             !diagCheck.batteryOptimizationIgnored
                         ) {
                             showRequirementsPopup = true
+                            return@Button
+                        }
+                        if (!evaluateSimIntegrity(bindIfEmpty = true)) {
                             return@Button
                         }
 
@@ -1113,6 +1204,17 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 onClick = { mockPopupMessage = null }
                             ) { Text("Dismiss") }
                         }
+                        simAlertMessage != null -> {
+                            Text("SIM Verification Failed", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
+                            Text(simAlertMessage ?: "SIM card changed or removed.")
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                                onClick = {
+                                    evaluateSimIntegrity(bindIfEmpty = false)
+                                }
+                            ) { Text("Recheck SIM") }
+                        }
                         showRequirementsPopup -> {
                             val guidance = remember(diagState.manufacturer) {
                                 DeviceDiagnosticsHelper.getOemGuidance(diagState.manufacturer)
@@ -1154,7 +1256,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                         onClick = {
                                             val perms = mutableListOf(
                                                 Manifest.permission.ACCESS_FINE_LOCATION,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                Manifest.permission.READ_PHONE_STATE
                                             )
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                                 perms.add(Manifest.permission.POST_NOTIFICATIONS)

@@ -86,7 +86,10 @@ data class DeviceDiagnosticsRequest(
     @SerializedName("network_type") val networkType: String? = null,
     @SerializedName("is_rooted_reported") val isRootedReported: Boolean? = null,
     val manufacturer: String? = null,
-    @SerializedName("android_version") val androidVersion: String? = null
+    @SerializedName("android_version") val androidVersion: String? = null,
+    @SerializedName("sim_present") val simPresent: Boolean? = null,
+    @SerializedName("sim_changed") val simChanged: Boolean? = null,
+    @SerializedName("sim_summary") val simSummary: String? = null
 )
 
 data class DeviceRevokeRequest(val reason: String)

@@ -159,6 +159,9 @@ class DeviceDiagnosticsRequest(BaseModel):
     is_rooted_reported: Optional[bool] = None
     manufacturer: Optional[str] = Field(default=None, max_length=80)
     android_version: Optional[str] = Field(default=None, max_length=32)
+    sim_present: Optional[bool] = None
+    sim_changed: Optional[bool] = None
+    sim_summary: Optional[str] = Field(default=None, max_length=120)
 
 
 class DeviceRevokeRequest(BaseModel):
