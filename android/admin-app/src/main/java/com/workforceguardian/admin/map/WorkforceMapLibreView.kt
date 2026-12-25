@@ -98,17 +98,17 @@ private fun syncMapAnnotations(
             "primary" in lowerName -> Triple(
                 Color.argb(46, 220, 38, 38),
                 Color.argb(230, 220, 38, 38),
-                3.5f
+                1.6f
             )
             "secondary" in lowerName -> Triple(
                 Color.argb(30, 17, 24, 39),
                 Color.argb(230, 17, 24, 39),
-                3.0f
+                1.4f
             )
             else -> Triple(
                 Color.argb(40, 37, 99, 235),
                 Color.argb(210, 37, 99, 235),
-                2.5f
+                1.3f
             )
         }
         val cLat = fence.centerLat
