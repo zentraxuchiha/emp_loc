@@ -629,7 +629,14 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == 0) "Admin" else "KarmDrishti Admin") },
+                title = {
+                    Text(
+                        if (tab == 0) "Admin" else "KarmDrishti",
+                        maxLines = 1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A)
+                    )
+                },
                 actions = {
                     IconButton(onClick = {
                         if (!hasSmsPermission) {
@@ -1553,13 +1560,17 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                     androidx.compose.material3.Surface(
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
-                        color = statusBg
+                        color = if (emp.shiftId != null && emp.trackingStatus == "tracking") Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (emp.shiftId != null && emp.trackingStatus == "tracking") Color(0xFFA7F3D0) else Color(0xFFE2E8F0)
+                        )
                     ) {
                         Text(
                             text = if (emp.shiftId != null) emp.trackingStatus.uppercase() else "OFF SHIFT",
-                            color = statusColor,
+                            color = if (emp.shiftId != null && emp.trackingStatus == "tracking") Color(0xFF0F766E) else Color(0xFF475569),
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
@@ -1581,13 +1592,20 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             SheetInfoCell("SIM Carrier", emp.simSummary ?: "Pending", Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SheetInfoCell("Device", "${emp.manufacturer ?: "?"} ${emp.model ?: ""}".trim(), Modifier.weight(1f))
+                            val mfg = emp.manufacturer.orEmpty().trim()
+                            val mdl = emp.model.orEmpty().trim()
+                            val deviceText = when {
+                                mfg.isBlank() && mdl.isBlank() -> "Unknown"
+                                mdl.startsWith(mfg, ignoreCase = true) -> mdl
+                                else -> "$mfg $mdl".trim()
+                            }
+                            SheetInfoCell("Device", deviceText, Modifier.weight(1f))
                             SheetInfoCell("Android", emp.androidVersion ?: "?", Modifier.weight(1f))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             SheetInfoCell(
                                 "Battery",
-                                "${emp.batteryPercent ?: "?"}%${if (emp.isCharging == true) " ⚡" else ""}",
+                                "${emp.batteryPercent ?: "?"}%${if (emp.isCharging == true) " (Charging)" else ""}",
                                 Modifier.weight(1f)
                             )
                             SheetInfoCell("Accuracy", emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A", Modifier.weight(1f))
@@ -1643,7 +1661,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             Slider(
                                 value = playbackIndex.toFloat(),
                                 onValueChange = { playbackIndex = it.toInt().coerceIn(0, selectedHistory.lastIndex) },
-                                valueRange = 0f..selectedHistory.lastIndex.coerceAtLeast(1).toFloat()
+                                valueRange = 0f..selectedHistory.lastIndex.coerceAtLeast(1).toFloat(),
+                                colors = androidx.compose.material3.SliderDefaults.colors(
+                                    thumbColor = Color(0xFF0F766E),
+                                    activeTrackColor = Color(0xFF0F766E),
+                                    inactiveTrackColor = Color(0xFFE2E8F0)
+                                )
                             )
                             val pt = selectedHistory[playbackIndex.coerceIn(0, selectedHistory.lastIndex)]
                             Text(
@@ -1655,13 +1678,16 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                 }
 
-                // Compact 2×2 Action Grid
+                // Minimalist Mono Green & White 2×2 Action Grid
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         modifier = Modifier.weight(1f).height(46.dp),
                         enabled = !emp.phone.isNullOrBlank(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0F766E),
+                            contentColor = Color.White
+                        ),
                         onClick = {
                             val dialIntent = Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${emp.phone}"))
                             runCatching { context.startActivity(dialIntent) }
@@ -1670,11 +1696,16 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     ) {
                         Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Call", fontWeight = FontWeight.SemiBold)
+                        Text("Call", fontWeight = FontWeight.Medium)
                     }
                     OutlinedButton(
                         modifier = Modifier.weight(1f).height(46.dp),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF0F172A)
+                        ),
                         onClick = {
                             editingEmployee = emp
                             editingEmployeePhone = emp.phone.orEmpty()
@@ -1689,17 +1720,21 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             }
                         }
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF0F766E))
                         Spacer(Modifier.width(6.dp))
-                        Text("Edit", fontWeight = FontWeight.SemiBold)
+                        Text("Edit", fontWeight = FontWeight.Medium)
                     }
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         modifier = Modifier.weight(1f).height(46.dp),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF334155)
+                        ),
                         onClick = {
                             confirmAction = com.workforceguardian.core.network.UserSummary(
                                 id = emp.userId,
@@ -1713,13 +1748,17 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 isActive = emp.isActive
                             ) to false
                         }
-                    ) { Text("Revoke", color = StatusStaleAmber, fontWeight = FontWeight.SemiBold) }
-                    Button(
+                    ) { Text("Revoke", fontWeight = FontWeight.Medium) }
+                    OutlinedButton(
                         modifier = Modifier.weight(1f).height(46.dp),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF0F172A)),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFFF8FAFC),
+                            contentColor = Color(0xFF0F172A)
+                        ),
                         onClick = { confirmDeleteEmployee = emp }
-                    ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Delete", fontWeight = FontWeight.Medium) }
                 }
                 if (!emp.shiftId.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
