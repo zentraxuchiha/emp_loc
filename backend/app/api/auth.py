@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hmac
+import logging
 import secrets
 import smtplib
 from email.message import EmailMessage
+
+logger = logging.getLogger("karmdrishti.email")
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -597,12 +600,13 @@ def _send_otp_email(to_email: str, code: str) -> None:
     if settings.brevo_api_key:
         sender_email = settings.brevo_sender_email or settings.smtp_from or settings.smtp_user
         if not sender_email:
+            logger.error("BREVO_API_KEY is set but BREVO_SENDER_EMAIL is missing.")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Set BREVO_SENDER_EMAIL (or SMTP_USER) on Render to send emails.",
             )
         try:
-            with httpx.Client(timeout=12.0) as client:
+            with httpx.Client(timeout=8.0) as client:
                 resp = client.post(
                     "https://api.brevo.com/v3/smtp/email",
                     headers={
@@ -617,6 +621,7 @@ def _send_otp_email(to_email: str, code: str) -> None:
                     },
                 )
             if resp.status_code not in (200, 201, 202):
+                logger.warning("Brevo rejected send: status=%s body=%s", resp.status_code, resp.text[:240])
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail="Email provider rejected the request. Check BREVO_API_KEY and sender verification.",
@@ -624,7 +629,8 @@ def _send_otp_email(to_email: str, code: str) -> None:
             return
         except HTTPException:
             raise
-        except Exception:
+        except Exception as exc:
+            logger.warning("Brevo request failed: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Could not reach email service. Please try again.",
@@ -633,7 +639,7 @@ def _send_otp_email(to_email: str, code: str) -> None:
     # 2. Resend HTTPS API (3,000 free emails/month over port 443)
     if settings.resend_api_key:
         try:
-            with httpx.Client(timeout=12.0) as client:
+            with httpx.Client(timeout=8.0) as client:
                 resp = client.post(
                     "https://api.resend.com/emails",
                     headers={
@@ -648,6 +654,7 @@ def _send_otp_email(to_email: str, code: str) -> None:
                     },
                 )
             if resp.status_code not in (200, 201, 202):
+                logger.warning("Resend rejected send: status=%s body=%s", resp.status_code, resp.text[:240])
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail="Email provider rejected the request. Check RESEND_API_KEY.",
@@ -655,7 +662,8 @@ def _send_otp_email(to_email: str, code: str) -> None:
             return
         except HTTPException:
             raise
-        except Exception:
+        except Exception as exc:
+            logger.warning("Resend request failed: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Could not reach email service. Please try again.",
