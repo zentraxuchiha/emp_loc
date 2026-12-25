@@ -106,6 +106,7 @@ import com.workforceguardian.core.network.LocationPingResponse
 import com.workforceguardian.core.network.LoginRequest
 import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
+import com.workforceguardian.core.network.friendlyApiError
 import com.workforceguardian.core.ui.StatusLiveGreen
 import com.workforceguardian.core.ui.StatusRiskRed
 import com.workforceguardian.core.ui.StatusStaleAmber
@@ -289,20 +290,10 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                             tokenStore.saveSession(tokens)
                         }.onSuccess { onLogin() }
                             .onFailure { err ->
-                                error = if (err is retrofit2.HttpException) {
-                                    if (err.code() == 401 || err.code() == 422) {
-                                        "Invalid email or password."
-                                    } else {
-                                        val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
-                                        val detail = runCatching {
-                                            val obj = org.json.JSONObject(body ?: "")
-                                            val raw = obj.opt("detail")
-                                            if (raw is String) raw else null
-                                        }.getOrNull()
-                                        if (!detail.isNullOrBlank()) detail else "Sign in failed (HTTP ${err.code()})"
-                                    }
+                                error = if (err is retrofit2.HttpException && (err.code() == 401 || err.code() == 422)) {
+                                    "Invalid email or password."
                                 } else {
-                                    err.message ?: "Login failed"
+                                    friendlyApiError(err, "Sign in failed. Please try again.")
                                 }
                             }
                         isSigningIn = false
@@ -390,7 +381,7 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                                         resetInfo = "Verification code sent to ${resetEmail.trim()}."
                                     }
                                     .onFailure { err ->
-                                        resetError = err.message ?: "Could not send reset code."
+                                        resetError = friendlyApiError(err, "Could not send reset code.")
                                     }
                             } else {
                                 runCatching {
@@ -407,7 +398,7 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                                     password = ""
                                     showForgotDialog = false
                                 }.onFailure { err ->
-                                    resetError = err.message ?: "Password reset failed."
+                                    resetError = friendlyApiError(err, "Password reset failed.")
                                 }
                             }
                             busy = false
@@ -570,7 +561,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 AdminDashboardWidget.pushStats(context, it)
                             }
                             .onFailure { err ->
-                                loadError = err.message ?: "Failed to load dashboard"
+                                loadError = friendlyApiError(err, "Failed to load dashboard.")
                                 if (!tokenStore.isLoggedIn) onLogout()
                             }
                     }
@@ -1168,7 +1159,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 employees = employees.filterNot { it.userId == target.userId }
                                 refreshAll()
                             }.onFailure { err ->
-                                Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "Delete failed: ${friendlyApiError(err)}", Toast.LENGTH_LONG).show()
                             }
                         }
                     }
@@ -1220,7 +1211,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 }
                                 refreshAll()
                             }.onFailure { err ->
-                                Toast.makeText(context, "Action failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Action failed: ${friendlyApiError(err)}", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -1292,7 +1283,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 showChangePasswordDialog = false
                                 onLogout()
                             }.onFailure { err ->
-                                pwError = err.message ?: "Failed to update password."
+                                pwError = friendlyApiError(err, "Failed to update password.")
                             }
                             busy = false
                         }
@@ -1783,7 +1774,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 pickedGeofenceLatLon = null
                                 refreshAll()
                             }.onFailure { err ->
-                                geoError = err.message ?: "Failed to create geofence"
+                                geoError = friendlyApiError(err, "Failed to create geofence.")
                             }
                             saving = false
                         }
@@ -1882,7 +1873,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 editingEmployee = null
                                 refreshAll()
                             }.onFailure { err ->
-                                editError = err.message ?: "Update failed"
+                                editError = friendlyApiError(err, "Update failed.")
                             }
                             saving = false
                         }

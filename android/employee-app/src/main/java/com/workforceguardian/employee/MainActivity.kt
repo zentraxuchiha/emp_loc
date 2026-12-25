@@ -114,6 +114,7 @@ import com.workforceguardian.core.network.ShiftEndRequest
 import com.workforceguardian.core.network.ShiftStartRequest
 import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
+import com.workforceguardian.core.network.friendlyApiError
 import com.workforceguardian.core.ui.StatusLiveGreen
 import com.workforceguardian.core.ui.StatusRiskRed
 import com.workforceguardian.core.ui.DeveloperCreditFooter
@@ -189,18 +190,8 @@ private fun GoogleGLogo(modifier: Modifier = Modifier) {
     }
 }
 
-private fun extractFriendlyHttpError(err: Throwable, fallback: String): String {
-    return if (err is HttpException) {
-        val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
-        val detail = runCatching {
-            val raw = JSONObject(body ?: "").opt("detail")
-            if (raw is String) raw else null
-        }.getOrNull()
-        if (!detail.isNullOrBlank()) detail else "$fallback (HTTP ${err.code()})"
-    } else {
-        err.message ?: fallback
-    }
-}
+private fun extractFriendlyHttpError(err: Throwable, fallback: String): String =
+    friendlyApiError(err, fallback)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1195,7 +1186,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 statusBanner = null
                                 LocationTrackingService.start(context)
                             }.onFailure { err ->
-                                statusBanner = "Could not start shift: ${err.message}"
+                                statusBanner = "Could not start shift: ${friendlyApiError(err)}"
                             }
                             isStartingShift = false
                         }
@@ -1227,7 +1218,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 statusBanner = null
                                 LocationTrackingService.stop(context)
                             }.onFailure { err ->
-                                statusBanner = "Could not end shift: ${err.message}"
+                                statusBanner = "Could not end shift: ${friendlyApiError(err)}"
                             }
                             isEndingShift = false
                         }
@@ -1487,7 +1478,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                             confirmSelfDelete = false
                                             onLogout()
                                         }.onFailure { err ->
-                                            statusBanner = "Delete failed: ${err.message}"
+                                            statusBanner = "Delete failed: ${friendlyApiError(err)}"
                                             confirmSelfDelete = false
                                         }
                                         isDeletingAccount = false

@@ -14,7 +14,43 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+
+/**
+ * Convert Retrofit HttpException / network exceptions into concise, human-readable
+ * messages instead of raw strings like "HTTP 404 Not Found".
+ */
+fun friendlyApiError(err: Throwable, fallback: String = "Something went wrong. Please try again."): String {
+    if (err is retrofit2.HttpException) {
+        val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+        val detail = runCatching {
+            val raw = org.json.JSONObject(body ?: "").opt("detail")
+            if (raw is String && raw.isNotBlank()) raw.trim() else null
+        }.getOrNull()
+        if (!detail.isNullOrBlank()) return detail
+        return when (err.code()) {
+            400 -> "Invalid request. Please check your input."
+            401 -> "Incorrect email, code, or password."
+            403 -> "Access denied."
+            404 -> "Account or record not found."
+            409 -> "This record already exists."
+            422 -> "Please check the entered details and try again."
+            429 -> "Too many attempts. Please wait a moment and try again."
+            502, 503, 504 -> "Server is temporarily busy or restarting. Please try again shortly."
+            in 500..599 -> "Server error. Please try again shortly."
+            else -> fallback
+        }
+    }
+    return when (err) {
+        is UnknownHostException -> "No internet connection. Check your network and try again."
+        is SocketTimeoutException -> "Connection timed out. Please try again."
+        is ConnectException -> "Could not reach the server. Please try again."
+        else -> err.message?.takeIf { !it.startsWith("HTTP ", ignoreCase = true) } ?: fallback
+    }
+}
 
 interface WorkforceApi {
     @POST("api/v1/auth/login")
