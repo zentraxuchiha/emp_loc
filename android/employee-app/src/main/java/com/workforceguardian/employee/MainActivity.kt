@@ -261,7 +261,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                             mobileNumber = input.filter { it.isDigit() || it == '+' }.take(15)
                             statusMessage = null
                         },
-                        label = { Text("Mobile Number / মোবাইল নম্বর") },
+                        label = { Text("Mobile Number * / মোবাইল নম্বর *") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
@@ -287,12 +287,12 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "I consent to shift-based location tracking with a visible notification while on duty.",
+                                    "I consent to sharing my mobile number and shift-based location tracking with a visible notification while on duty.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF334155)
                                 )
                                 Text(
-                                    "ডিউটি চলাকালীন দৃশ্যমান বিজ্ঞপ্তি সহ শিফট-ভিত্তিক লোকেশন ট্র্যাকিংয়ে আমি সম্মতি দিচ্ছি।",
+                                    "আমি আমার মোবাইল নম্বর প্রদান এবং ডিউটি চলাকালীন দৃশ্যমান বিজ্ঞপ্তি সহ শিফট-ভিত্তিক লোকেশন ট্র্যাকিংয়ে সম্মতি দিচ্ছি।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF475569)
                                 )
@@ -311,6 +311,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         shadowElevation = 1.dp,
                         onClick = {
                             if (isGoogleLoading || isOtpLoading) return@Surface
+                            if (mobileNumber.count { it.isDigit() } < 10) {
+                                statusMessage = "Please enter your valid 10-digit mobile number first."
+                                return@Surface
+                            }
                             if (!consentChecked) {
                                 statusMessage = "Please accept the tracking consent checkbox above first."
                                 return@Surface
@@ -453,6 +457,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     shape = RoundedCornerShape(12.dp),
                                     enabled = !isOtpLoading && otpEmail.contains("@"),
                                     onClick = {
+                                        if (mobileNumber.count { it.isDigit() } < 10) {
+                                            statusMessage = "Please enter your valid 10-digit mobile number first."
+                                            return@Button
+                                        }
                                         if (!consentChecked) {
                                             statusMessage = "Please accept the tracking consent checkbox above first."
                                             return@Button
@@ -494,6 +502,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     shape = RoundedCornerShape(12.dp),
                                     enabled = !isOtpLoading && otpCode.length == 6,
                                     onClick = {
+                                        if (mobileNumber.count { it.isDigit() } < 10) {
+                                            statusMessage = "Please enter your valid 10-digit mobile number first."
+                                            return@Button
+                                        }
                                         if (!consentChecked) {
                                             statusMessage = "Please accept the tracking consent checkbox above first."
                                             return@Button

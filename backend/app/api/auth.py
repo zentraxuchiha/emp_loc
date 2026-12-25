@@ -306,6 +306,12 @@ async def google_sign_in(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
+        clean_phone = (payload.phone or "").strip()
+        if sum(c.isdigit() for c in clean_phone) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid 10-digit mobile number before signing in.",
+            )
         client_ip = get_client_ip(request) or "unknown"
         allowed, retry_after = rate_limiter.check(f"signup:{client_ip}", 5, 300)
         if not allowed:
@@ -322,7 +328,7 @@ async def google_sign_in(
             org_id=org.id,
             email=email,
             full_name=display_name,
-            phone=payload.phone.strip() if payload.phone and payload.phone.strip() else None,
+            phone=clean_phone,
             role=UserRole.EMPLOYEE.value,
             password_hash=hash_password(generate_opaque_token(24)),
             is_active=False,
@@ -518,6 +524,12 @@ def verify_email_otp(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
+        clean_phone = (payload.phone or "").strip()
+        if sum(c.isdigit() for c in clean_phone) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter a valid 10-digit mobile number before signing in.",
+            )
         client_ip = get_client_ip(request) or "unknown"
         allowed, retry_after = rate_limiter.check(f"signup:{client_ip}", 5, 300)
         if not allowed:
@@ -534,7 +546,7 @@ def verify_email_otp(
             org_id=org.id,
             email=email,
             full_name=display_name,
-            phone=payload.phone.strip() if payload.phone and payload.phone.strip() else None,
+            phone=clean_phone,
             role=UserRole.EMPLOYEE.value,
             password_hash=hash_password(generate_opaque_token(24)),
             is_active=False,
