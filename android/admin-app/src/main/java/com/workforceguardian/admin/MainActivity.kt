@@ -1721,7 +1721,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         onClick = { confirmDeleteEmployee = emp }
                     ) { Text("Delete", fontWeight = FontWeight.SemiBold) }
                 }
-                if (emp.shiftActive) {
+                if (!emp.shiftId.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         modifier = Modifier.fillMaxWidth().height(44.dp),
