@@ -30,7 +30,6 @@ data class RefreshRequest(
 data class GoogleAuthRequest(
     @SerializedName("id_token") val idToken: String,
     val phone: String? = null,
-    @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
     @SerializedName("phone_verification_token") val phoneVerificationToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
@@ -379,7 +378,6 @@ data class EmailOtpVerifyRequest(
     val otp: String,
     @SerializedName("full_name") val fullName: String? = null,
     val phone: String? = null,
-    @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
     @SerializedName("phone_verification_token") val phoneVerificationToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",

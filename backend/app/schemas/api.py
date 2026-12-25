@@ -48,7 +48,6 @@ class RefreshRequest(BaseModel):
 class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=20)
     phone: Optional[str] = Field(default=None, max_length=32)
-    firebase_phone_id_token: Optional[str] = None
     phone_verification_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
@@ -132,7 +131,6 @@ class EmailOtpVerifyRequest(BaseModel):
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     full_name: Optional[str] = Field(default=None, max_length=160)
     phone: Optional[str] = Field(default=None, max_length=32)
-    firebase_phone_id_token: Optional[str] = None
     phone_verification_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)

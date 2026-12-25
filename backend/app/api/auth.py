@@ -70,54 +70,6 @@ from app.services.audit import record_audit_log
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-async def _verify_firebase_phone_token(id_token: str) -> str:
-    """Verify a Firebase Auth Phone ID token via Google's public JWKS and return phone_number."""
-    import jwt
-
-    settings = get_settings()
-    project_id = settings.firebase_project_id
-    if not project_id:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Firebase Phone Auth is not configured on the server.",
-        )
-    try:
-        header = jwt.get_unverified_header(id_token)
-        kid = header.get("kid")
-        if not kid:
-            raise ValueError("Missing kid header")
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            res = await client.get(
-                "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
-            )
-        if res.status_code != 200:
-            raise ValueError("Could not fetch Firebase JWKS")
-        jwks = res.json().get("keys", [])
-        jwk_data = next((k for k in jwks if k.get("kid") == kid), None)
-        if not jwk_data:
-            raise ValueError("Signing key not found")
-        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(jwk_data)
-        claims = jwt.decode(
-            id_token,
-            key=public_key,
-            algorithms=["RS256"],
-            audience=project_id,
-            issuer=f"https://securetoken.google.com/{project_id}",
-        )
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired SMS verification token.",
-        )
-    phone_number = (claims.get("phone_number") or "").strip()
-    if not phone_number:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Verified token does not include a phone number.",
-        )
-    return phone_number
-
-
 def _normalize_phone_digits(raw: str | None) -> str:
     if not raw:
         return ""
@@ -497,8 +449,6 @@ async def google_sign_in(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Mobile verification expired or invalid. Please verify your mobile number via SMS again.",
                 )
-        elif payload.firebase_phone_id_token:
-            clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1026,8 +976,6 @@ async def verify_email_otp(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Mobile verification expired or invalid. Please verify your mobile number via SMS again.",
                 )
-        elif payload.firebase_phone_id_token:
-            clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

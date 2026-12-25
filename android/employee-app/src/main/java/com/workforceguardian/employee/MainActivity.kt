@@ -90,12 +90,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
-import com.google.firebase.FirebaseException
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.PhoneAuthCredential
-import com.google.firebase.auth.PhoneAuthOptions
-import com.google.firebase.auth.PhoneAuthProvider
-import java.util.concurrent.TimeUnit
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
@@ -536,7 +530,7 @@ private fun AuthScreen(
                         }
                     }
 
-                    // 2. Mandatory Mobile Number BELOW Consent (with optional Firebase SMS verification)
+                    // 2. Mandatory Mobile Number BELOW Consent (verified via Admin SIM SMS relay)
                     OutlinedTextField(
                         value = mobileNumber,
                         onValueChange = { input ->
