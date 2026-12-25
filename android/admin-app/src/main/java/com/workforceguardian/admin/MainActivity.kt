@@ -745,13 +745,32 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                         }
                                     }
                             ) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(emp.fullName, fontWeight = FontWeight.SemiBold)
-                                    Text("Status: ${emp.trackingStatus.uppercase()}", color = badgeColor, style = MaterialTheme.typography.bodySmall)
-                                    Text(
-                                        "Battery: ${emp.batteryPercent ?: "?"}% • ${emp.manufacturer ?: "Device"} ${emp.model ?: ""} • Risk: ${emp.integrityScore}/100",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(emp.fullName, fontWeight = FontWeight.SemiBold)
+                                        Text("Status: ${emp.trackingStatus.uppercase()}", color = badgeColor, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "Battery: ${emp.batteryPercent ?: "?"}% • ${emp.manufacturer ?: "Device"} ${emp.model ?: ""} • Risk: ${emp.integrityScore}/100",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    if (!emp.phone.isNullOrBlank()) {
+                                        IconButton(onClick = {
+                                            val dialIntent = Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${emp.phone}"))
+                                            runCatching { context.startActivity(dialIntent) }
+                                                .onFailure { Toast.makeText(context, "Unable to open dialer", Toast.LENGTH_SHORT).show() }
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Call,
+                                                contentDescription = "Call ${emp.fullName}",
+                                                tint = StatusLiveGreen
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
