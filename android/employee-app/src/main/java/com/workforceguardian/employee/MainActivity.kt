@@ -1303,7 +1303,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     title = {
                         Text(
                             when (tab) {
-                                0 -> "Shift"
+                                0 -> tokenStore.userName ?: "Shift"
                                 1 -> "Diagnostics"
                                 2 -> "History"
                                 else -> "Privacy"
@@ -1377,12 +1377,6 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    tokenStore.userName ?: "Employee",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF0F172A)
-                )
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -1668,7 +1662,12 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("Device Diagnostics", style = MaterialTheme.typography.titleLarge)
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Device: ${diag.manufacturer} ${diag.model} (Android ${diag.androidVersion})")
                             Text("GPS / Location Services: ${if (diag.gpsEnabled) "Enabled" else "DISABLED"}")
@@ -1677,13 +1676,18 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             Text("Battery Optimization Ignored: ${if (diag.batteryOptimizationIgnored) "Yes" else "No (may delay updates)"}")
                             Text(
                                 "Developer Options: ${if (diag.developerOptionsEnabled) "ON (must be turned OFF)" else "OFF (OK)"}",
-                                color = if (diag.developerOptionsEnabled) StatusRiskRed else StatusLiveGreen
+                                color = if (diag.developerOptionsEnabled) Color(0xFF334155) else Color(0xFF0F766E)
                             )
                             Text("Battery: ${diag.batteryPercent ?: "N/A"}% ${if (diag.isCharging == true) "(Charging)" else ""}")
                             Text("Network: ${diag.networkType}")
                         }
                     }
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(guidance.brandFamily, fontWeight = FontWeight.Bold)
                             Text(guidance.summary, style = MaterialTheme.typography.bodySmall)
@@ -1749,7 +1753,12 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             )
                         }
                         items(history) { visit ->
-                            Card(Modifier.fillMaxWidth()) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                            ) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(visit.placeName, fontWeight = FontWeight.SemiBold)
