@@ -90,9 +90,15 @@ def _bind_or_verify_device(
     has_play_services: bool,
     now: datetime,
 ) -> str | None:
-    """Enforce strict 1 phone : 1 account : 1 model integrity binding."""
-    if not fingerprint:
+    """Enforce strict 1 phone : 1 account : 1 model integrity binding for employees."""
+    if not fingerprint or len(fingerprint.strip()) < 8:
+        if user.role == UserRole.EMPLOYEE.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Device verification identifier is required.",
+            )
         return None
+    fingerprint = fingerprint.strip()
     req_mfg = (manufacturer or "Unknown").strip()
     req_model = (model or "Unknown").strip()
 
@@ -205,24 +211,27 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         user.password_hash = hash_password(payload.password)
 
     device_id = None
-    if payload.device_fingerprint:
+    if user.role == UserRole.EMPLOYEE.value:
+        device_id = _bind_or_verify_device(
+            db,
+            user=user,
+            fingerprint=payload.device_fingerprint,
+            manufacturer=None,
+            model=None,
+            android_version=None,
+            sdk_int=None,
+            app_version=None,
+            has_play_services=True,
+            now=datetime.now(timezone.utc),
+        )
+    elif payload.device_fingerprint:
         device = db.scalar(
             select(Device).where(
                 Device.org_id == user.org_id,
                 Device.device_fingerprint == payload.device_fingerprint,
             )
         )
-        if device:
-            if device.user_id != user.id:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Device is already registered to another employee",
-                )
-            if device.is_revoked:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You are revoked",
-                )
+        if device and device.user_id == user.id and not device.is_revoked:
             device_id = device.id
 
     user.last_login_at = datetime.now(timezone.utc)

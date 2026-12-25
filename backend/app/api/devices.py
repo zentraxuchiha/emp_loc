@@ -46,9 +46,21 @@ def register_device(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Device was revoked by an administrator",
             )
-        device.device_name = payload.device_name
-        device.manufacturer = payload.manufacturer
-        device.model = payload.model
+        if (
+            auth.user.role == "employee"
+            and device.manufacturer
+            and device.model
+            and payload.manufacturer
+            and payload.model
+            and (
+                device.manufacturer.lower() != payload.manufacturer.strip().lower()
+                or device.model.lower() != payload.model.strip().lower()
+            )
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device model mismatch detected. Access blocked for security.",
+            )
         device.android_version = payload.android_version
         device.sdk_int = payload.sdk_int
         device.app_version = payload.app_version
@@ -57,6 +69,15 @@ def register_device(
         device.is_rooted_reported = payload.is_rooted_reported
         device.last_seen_at = now
     else:
+        if auth.user.role == "employee":
+            existing_emp_device = db.scalar(
+                select(Device).where(Device.org_id == auth.org_id, Device.user_id == auth.user.id)
+            )
+            if existing_emp_device:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"This account is already locked to another phone ({existing_emp_device.manufacturer} {existing_emp_device.model}).",
+                )
         device = Device(
             org_id=auth.org_id,
             user_id=auth.user.id,

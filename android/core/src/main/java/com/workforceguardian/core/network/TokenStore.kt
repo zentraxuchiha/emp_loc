@@ -2,11 +2,13 @@ package com.workforceguardian.core.network
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
+import java.security.MessageDigest
 import java.util.UUID
 
-class TokenStore(context: Context) {
+class TokenStore(private val appContext: Context) {
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("wg_session_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("wg_session_prefs", Context.MODE_PRIVATE)
 
     var baseUrl: String
         get() = DEFAULT_BASE_URL
@@ -57,6 +59,20 @@ class TokenStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_BOUND_SIM_SUMMARY, value).apply()
 
     fun getOrCreateDeviceFingerprint(): String {
+        // Prefer hardware/signing-key-scoped ANDROID_ID so Clear Data or Reinstall
+        // cannot spoof a new device fingerprint on the same physical phone.
+        val androidId = runCatching {
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim()
+        if (!androidId.isNullOrBlank() && androidId != "9774d56d682e549c") {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("karmdrishti:$androidId".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(32)
+            val stable = "aid-$digest"
+            prefs.edit().putString(KEY_DEVICE_FP, stable).apply()
+            return stable
+        }
         val existing = prefs.getString(KEY_DEVICE_FP, null)
         if (!existing.isNullOrBlank()) return existing
         val generated = "wg-${UUID.randomUUID()}"
