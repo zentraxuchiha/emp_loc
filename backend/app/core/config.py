@@ -46,13 +46,19 @@ class Settings(BaseSettings):
     google_web_client_id: str = "920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com"
     firebase_project_id: str = "karmdrishti-24f2e"
 
-    # Optional SMTP settings for Employee Email OTP sign-in (e.g. Gmail App Password)
+    # Optional SMTP settings (blocked on Render Free outbound port 587)
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_pass: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+
+    # HTTPS Email APIs (work on Render Free port 443 — no blocked SMTP ports)
+    brevo_api_key: str = ""
+    brevo_sender_email: str = ""
+    resend_api_key: str = ""
+    resend_from_email: str = "KarmDrishti <onboarding@resend.dev>"
 
     @field_validator("jwt_secret_key", mode="before")
     @classmethod

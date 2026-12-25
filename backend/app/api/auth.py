@@ -587,30 +587,107 @@ _OTP_MAX_ATTEMPTS = 5
 
 def _send_otp_email(to_email: str, code: str) -> None:
     settings = get_settings()
+    subject = f"Your KarmDrishti verification code: {code}"
+    text_body = (
+        f"Your 6-digit KarmDrishti verification code is: {code}\n\n"
+        f"This code expires in 10 minutes. If you did not request it, ignore this email."
+    )
+
+    # 1. Brevo HTTPS API (recommended on Render Free: 300 free emails/day, no custom domain needed)
+    if settings.brevo_api_key:
+        sender_email = settings.brevo_sender_email or settings.smtp_from or settings.smtp_user
+        if not sender_email:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Set BREVO_SENDER_EMAIL (or SMTP_USER) on Render to send emails.",
+            )
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={
+                        "api-key": settings.brevo_api_key,
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "sender": {"name": "KarmDrishti", "email": sender_email},
+                        "to": [{"email": to_email}],
+                        "subject": subject,
+                        "textContent": text_body,
+                    },
+                )
+            if resp.status_code not in (200, 201, 202):
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Email provider rejected the request. Check BREVO_API_KEY and sender verification.",
+                )
+            return
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not reach email service. Please try again.",
+            )
+
+    # 2. Resend HTTPS API (3,000 free emails/month over port 443)
+    if settings.resend_api_key:
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(
+                    "https://api.resend.com/emails",
+                    headers={
+                        "Authorization": f"Bearer {settings.resend_api_key}",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "from": settings.resend_from_email,
+                        "to": [to_email],
+                        "subject": subject,
+                        "text": text_body,
+                    },
+                )
+            if resp.status_code not in (200, 201, 202):
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Email provider rejected the request. Check RESEND_API_KEY.",
+                )
+            return
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not reach email service. Please try again.",
+            )
+
+    # 3. SMTP fallback (works on paid hosts; Render Free blocks outbound port 587/465)
     if not settings.smtp_host or not settings.smtp_user or not settings.smtp_pass:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Email OTP is not configured on the server yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASS in Render.",
+            detail="Email service is not configured. Add BREVO_API_KEY or RESEND_API_KEY in Render.",
         )
     sender = settings.smtp_from or settings.smtp_user
     msg = EmailMessage()
-    msg["Subject"] = f"Your KarmDrishti verification code: {code}"
+    msg["Subject"] = subject
     msg["From"] = f"KarmDrishti <{sender}>"
     msg["To"] = to_email
-    msg.set_content(
-        f"Your 6-digit KarmDrishti sign-in code is: {code}\n\n"
-        f"This code expires in 10 minutes. If you did not request it, ignore this email."
-    )
+    msg.set_content(text_body)
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
             if settings.smtp_use_tls:
                 server.starttls()
             server.login(settings.smtp_user, settings.smtp_pass)
             server.send_message(msg)
+    except (TimeoutError, OSError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SMTP port is blocked on this host. Add BREVO_API_KEY (HTTPS) in Render instead.",
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not send OTP email: {type(exc).__name__}",
+            detail=f"Could not send email: {type(exc).__name__}",
         )
 
 
