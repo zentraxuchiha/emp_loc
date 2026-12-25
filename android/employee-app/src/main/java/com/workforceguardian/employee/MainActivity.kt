@@ -790,6 +790,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var activeShiftId by remember { mutableStateOf(tokenStore.activeShiftId) }
     var history by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var historyLoading by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var diagState by remember { mutableStateOf(DeviceDiagnosticsHelper.collect(context)) }
     var showRequirementsPopup by remember { mutableStateOf(false) }
@@ -1059,8 +1060,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
         if (tab == 2) {
             tokenStore.userId?.let { uid ->
-                runCatching { api.getLocationHistory(uid) }
+                historyLoading = true
+                runCatching { api.getLocationHistory(uid, days = 30) }
                     .onSuccess { history = it }
+                historyLoading = false
             }
         }
     }
@@ -1302,19 +1305,53 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text("Location History", style = MaterialTheme.typography.titleLarge)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Location History (Last 30 Days)", style = MaterialTheme.typography.titleLarge)
+                        Text("গত ৩০ দিনের লোকেশন হিস্ট্রি", style = MaterialTheme.typography.titleLarge, color = Color(0xFF475569))
+                    }
                 }
-                if (history.isEmpty()) {
-                    item { Text("No recorded pings yet. Location pings are stored only during active shifts.") }
-                } else {
-                    items(history.reversed().take(50)) { ping ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("${"%.5f".format(ping.latitude)}, ${"%.5f".format(ping.longitude)}  (±${ping.accuracyMeters.toInt()}m)")
-                                Text(
-                                    "${ping.recordedAt} • ${ping.provider} • Battery ${ping.batteryPercent ?: "?"}%",
-                                    style = MaterialTheme.typography.bodySmall
+                when {
+                    historyLoading -> item {
+                        Row(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Loading 30-day history...")
+                        }
+                    }
+                    history.isEmpty() -> item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("No recorded pings in the last 30 days. Location pings are stored only during active shifts.")
+                            Text("গত ৩০ দিনে কোনো লোকেশন রেকর্ড নেই। শুধুমাত্র চালু শিফটের সময় লোকেশন সংরক্ষিত হয়।", color = Color(0xFF475569))
+                        }
+                    }
+                    else -> {
+                        item {
+                            Text(
+                                "${history.size} records (showing latest 100)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        items(history.reversed().take(100)) { ping ->
+                            val localTime = runCatching {
+                                val instant = java.time.Instant.parse(
+                                    if (ping.recordedAt.endsWith("Z") || ping.recordedAt.contains("+")) ping.recordedAt else "${ping.recordedAt}Z"
                                 )
+                                java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a")
+                                    .format(instant.atZone(java.time.ZoneId.systemDefault()))
+                            }.getOrElse { ping.recordedAt.take(19).replace("T", " ") }
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("${"%.5f".format(ping.latitude)}, ${"%.5f".format(ping.longitude)}  (±${ping.accuracyMeters.toInt()}m)", fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "$localTime • Battery ${ping.batteryPercent ?: "?"}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF475569)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1330,22 +1367,22 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Privacy & Transparency", style = MaterialTheme.typography.titleLarge)
-                Text("গোপনীয়তা ও স্বচ্ছতা", style = MaterialTheme.typography.titleMedium, color = Color(0xFF475569))
+                Text("গোপনীয়তা ও স্বচ্ছতা", style = MaterialTheme.typography.titleLarge, color = Color(0xFF475569))
                 Spacer(Modifier.height(2.dp))
                 Text("• Tracking operates ONLY during an authorized active work shift that you explicitly start.")
-                Text("• শুধুমাত্র আপনি নিজে শিফট শুরু করার পর ডিউটি চলাকালীন লোকেশন ট্র্যাকিং চালু থাকে।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("• শুধুমাত্র আপনি নিজে শিফট শুরু করার পর ডিউটি চলাকালীন লোকেশন ট্র্যাকিং চালু থাকে।", color = Color(0xFF475569))
                 Text("• A persistent visible notification remains shown while location tracking is active.")
-                Text("• লোকেশন ট্র্যাকিং চালু থাকাকালীন সবসময় একটি দৃশ্যমান বিজ্ঞপ্তি (নোটিফিকেশন) দেখানো হয়।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("• লোকেশন ট্র্যাকিং চালু থাকাকালীন সবসময় একটি দৃশ্যমান বিজ্ঞপ্তি (নোটিফিকেশন) দেখানো হয়।", color = Color(0xFF475569))
                 Text("• KarmDrishti never collects camera, microphone, contacts, SMS, call logs, or personal files.")
-                Text("• KarmDrishti কখনোই আপনার ক্যামেরা, মাইক্রোফোন, কন্টাক্ট, SMS, কল লগ বা ব্যক্তিগত ফাইল সংগ্রহ করে না।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("• KarmDrishti কখনোই আপনার ক্যামেরা, মাইক্রোফোন, কন্টাক্ট, SMS, কল লগ বা ব্যক্তিগত ফাইল সংগ্রহ করে না।", color = Color(0xFF475569))
                 Text("• All location history is retained until deleted by your organization administrator.")
-                Text("• আপনার প্রতিষ্ঠানের অ্যাডমিন ডিলিট না করা পর্যন্ত লোকেশন হিস্ট্রি সংরক্ষিত থাকে।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("• আপনার প্রতিষ্ঠানের অ্যাডমিন ডিলিট না করা পর্যন্ত লোকেশন হিস্ট্রি সংরক্ষিত থাকে।", color = Color(0xFF475569))
                 Text("• Integrity warnings (mock location, root indicators, teleportation) are treated as security signals, not absolute proof.")
-                Text("• নিরাপত্তা সতর্কতাগুলি (মক লোকেশন ইত্যাদি) শুধুমাত্র সুরক্ষা সংকেত হিসেবে বিবেচিত হয়।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("• নিরাপত্তা সতর্কতাগুলি (মক লোকেশন ইত্যাদি) শুধুমাত্র সুরক্ষা সংকেত হিসেবে বিবেচিত হয়।", color = Color(0xFF475569))
                 Spacer(Modifier.height(8.dp))
                 Text("Support / সহায়তা", style = MaterialTheme.typography.titleMedium)
                 Text("Contact your organization administrator for shift adjustments, device replacement, or account issues.")
-                Text("শিফট পরিবর্তন, ফোন পরিবর্তন বা অ্যাকাউন্ট সমস্যার জন্য আপনার অ্যাডমিনের সাথে যোগাযোগ করুন।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Text("শিফট পরিবর্তন, ফোন পরিবর্তন বা অ্যাকাউন্ট সমস্যার জন্য আপনার অ্যাডমিনের সাথে যোগাযোগ করুন।", color = Color(0xFF475569))
                 Spacer(Modifier.height(12.dp))
                 Button(
                     modifier = Modifier.fillMaxWidth(),

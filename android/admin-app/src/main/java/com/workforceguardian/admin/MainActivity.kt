@@ -534,6 +534,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var editingEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
     var editingEmployeePhone by remember { mutableStateOf("") }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var historyUserId by remember { mutableStateOf<String?>(null) }
+    var history30d by remember { mutableStateOf<List<LocationPingResponse>>(emptyList()) }
+    var historyLoading by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -739,6 +742,84 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         showCreateGeofenceDialog = true
                     }
                 ) { Text("Add Geofence (Paste Google Maps Coords)") }
+
+                Spacer(Modifier.height(8.dp))
+                Text("30-Day Location History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (employees.isEmpty()) {
+                    Text("No active employees yet.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF64748B))
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        employees.take(4).forEach { emp ->
+                            FilterChip(
+                                selected = historyUserId == emp.userId,
+                                onClick = {
+                                    historyUserId = emp.userId
+                                    historyLoading = true
+                                    scope.launch {
+                                        runCatching { api.getLocationHistory(emp.userId, days = 30) }
+                                            .onSuccess { history30d = it }
+                                            .onFailure {
+                                                Toast.makeText(context, "Could not load history", Toast.LENGTH_SHORT).show()
+                                            }
+                                        historyLoading = false
+                                    }
+                                },
+                                label = { Text(emp.fullName.substringBefore(" "), maxLines = 1) }
+                            )
+                        }
+                    }
+                    when {
+                        historyLoading -> Row(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("Loading 30-day history...", style = MaterialTheme.typography.bodySmall)
+                        }
+                        historyUserId == null -> Text(
+                            "Select an employee above to view their last 30 days of location records.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.ui.graphics.Color(0xFF64748B)
+                        )
+                        history30d.isEmpty() -> Text(
+                            "No location records in the last 30 days.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.ui.graphics.Color(0xFF64748B)
+                        )
+                        else -> {
+                            Text(
+                                "${history30d.size} records in the last 30 days (showing latest 15)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color(0xFF475569)
+                            )
+                            history30d.reversed().take(15).forEach { pt ->
+                                Card(
+                                    Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0))
+                                ) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "${formatLocalTimeShort(pt.recordedAt)} • ±${pt.accuracyMeters.toInt()}m • ${pt.batteryPercent ?: "?"}%",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = androidx.compose.ui.graphics.Color(0xFF0F172A)
+                                        )
+                                        Text(
+                                            "${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = androidx.compose.ui.graphics.Color(0xFF64748B)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(8.dp))
                 Text("Recent Audit Logs (${auditLogs.size})", style = MaterialTheme.typography.titleMedium)
