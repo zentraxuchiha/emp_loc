@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.workforceguardian.admin.map.WorkforceMapLibreView
+import com.workforceguardian.admin.sms.SmsRelayService
 import com.workforceguardian.admin.widget.AdminDashboardWidget
 import com.workforceguardian.core.location.DailyVisitSummary
 import com.workforceguardian.core.location.HistorySummarizer
@@ -106,7 +107,6 @@ import com.workforceguardian.core.network.InvitationResponse
 import com.workforceguardian.core.network.LiveEmployeeSnapshot
 import com.workforceguardian.core.network.LocationPingResponse
 import com.workforceguardian.core.network.LoginRequest
-import com.workforceguardian.core.network.SmsQueueAckRequest
 import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
 import com.workforceguardian.core.network.friendlyApiError
@@ -536,9 +536,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val smsPrefs = remember { context.getSharedPreferences("karmdrishti_admin_sms", Context.MODE_PRIVATE) }
-    var smsRelayEnabled by remember { mutableStateOf(smsPrefs.getBoolean("enabled", true)) }
-    var smsSentCount by remember { mutableIntStateOf(smsPrefs.getInt("sent_count", 0)) }
+    val smsPrefs = remember { context.getSharedPreferences(SmsRelayService.PREFS_NAME, Context.MODE_PRIVATE) }
+    var smsRelayEnabled by remember { mutableStateOf(smsPrefs.getBoolean(SmsRelayService.KEY_ENABLED, true)) }
     var hasSmsPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
@@ -553,6 +552,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasSmsPermission = granted
+        if (granted && smsRelayEnabled) {
+            SmsRelayService.start(context)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -567,22 +569,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    fun dispatchSmsViaSim(phone: String, message: String): Boolean {
-        return runCatching {
-            val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(android.telephony.SmsManager::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                android.telephony.SmsManager.getDefault()
-            } ?: return@runCatching false
-            val parts = manager.divideMessage(message)
-            if (parts.size > 1) {
-                manager.sendMultipartTextMessage(phone, null, parts, null, null)
-            } else {
-                manager.sendTextMessage(phone, null, message, null, null)
-            }
-            true
-        }.getOrDefault(false)
+    LaunchedEffect(smsRelayEnabled, hasSmsPermission) {
+        if (smsRelayEnabled && hasSmsPermission) {
+            SmsRelayService.start(context)
+        } else {
+            SmsRelayService.stop(context)
+        }
     }
 
     fun refreshAll() {
@@ -615,22 +607,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     val rJob = async { runCatching { api.listRevokedEmployees() }.onSuccess { revokedEmployees = it } }
                     val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
                     val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
-                    val sJob = async {
-                        hasSmsPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
-                        if (smsRelayEnabled && hasSmsPermission) {
-                            runCatching { api.claimSmsQueue() }.onSuccess { items ->
-                                for (item in items) {
-                                    val sentOk = dispatchSmsViaSim(item.phone, item.message)
-                                    runCatching { api.ackSmsQueueItem(item.id, SmsQueueAckRequest(success = sentOk)) }
-                                    if (sentOk) {
-                                        smsSentCount += 1
-                                        smsPrefs.edit().putInt("sent_count", smsSentCount).apply()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    awaitAll(dJob, eJob, gJob, aJob, pJob, rJob, lJob, iJob, sJob)
+                    awaitAll(dJob, eJob, gJob, aJob, pJob, rJob, lJob, iJob)
                 }
             } finally {
                 isRefreshing = false
@@ -659,10 +636,11 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
                         } else {
                             smsRelayEnabled = !smsRelayEnabled
-                            smsPrefs.edit().putBoolean("enabled", smsRelayEnabled).apply()
+                            smsPrefs.edit().putBoolean(SmsRelayService.KEY_ENABLED, smsRelayEnabled).apply()
+                            val count = smsPrefs.getInt(SmsRelayService.KEY_SENT_COUNT, 0)
                             android.widget.Toast.makeText(
                                 context,
-                                if (smsRelayEnabled) "SIM SMS Relay ON ($smsSentCount sent)" else "SIM SMS Relay OFF",
+                                if (smsRelayEnabled) "SIM SMS Relay ON (2.5s · $count sent)" else "SIM SMS Relay OFF",
                                 android.widget.Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -687,7 +665,10 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                         }
                     }
-                    TextButton(onClick = onLogout) { Text("Sign Out") }
+                    TextButton(onClick = {
+                        SmsRelayService.stop(context)
+                        onLogout()
+                    }) { Text("Sign Out") }
                 }
             )
         },
