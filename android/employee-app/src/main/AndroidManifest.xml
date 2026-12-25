@@ -54,5 +54,14 @@
                 <action android:name="com.workforceguardian.action.RESTART_TRACKING" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".tracking.PlayServicesLocationReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.workforceguardian.action.PLAY_LOCATION_UPDATE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

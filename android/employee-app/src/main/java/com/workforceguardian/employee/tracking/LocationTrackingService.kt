@@ -111,6 +111,16 @@ class LocationTrackingService : Service() {
                     }
                 }
                 fusedClient?.requestLocationUpdates(request, fusedCallback!!, Looper.getMainLooper())
+                // Attach a backup PendingIntent held inside Google Play Services so
+                // low-RAM process kills can wake PlayServicesLocationReceiver automatically.
+                runCatching {
+                    val backupRequest = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 30_000L)
+                        .setMinUpdateIntervalMillis(15_000L)
+                        .setMaxUpdateDelayMillis(60_000L)
+                        .setWaitForAccurateLocation(false)
+                        .build()
+                    fusedClient?.requestLocationUpdates(backupRequest, playBackupPendingIntent(this))
+                }
                 // Immediately send last known location so status flips to TRACKING right away
                 fusedClient?.lastLocation?.addOnSuccessListener { loc ->
                     if (loc != null) handleLocation(loc, "fused")
@@ -321,6 +331,10 @@ class LocationTrackingService : Service() {
         cancelWatchdogAlarm(this)
 
         fusedCallback?.let { cb -> fusedClient?.removeLocationUpdates(cb) }
+        runCatching {
+            val client = fusedClient ?: LocationServices.getFusedLocationProviderClient(this)
+            client.removeLocationUpdates(playBackupPendingIntent(this))
+        }
         fallbackListener?.let { listener -> locationManager?.removeUpdates(listener) }
         _state.value = TrackingRuntimeState(isTracking = false, providerMode = "stopped", lastSyncTime = tokenStore.lastSyncIso)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -335,6 +349,8 @@ class LocationTrackingService : Service() {
     }
 
     override fun onDestroy() {
+        // Intentionally leave the Play Services PendingIntent registered while shift is active
+        // so Play Services can wake PlayServicesLocationReceiver after a low-RAM kill.
         fusedCallback?.let { cb -> fusedClient?.removeLocationUpdates(cb) }
         fallbackListener?.let { listener -> locationManager?.removeUpdates(listener) }
         scope.cancel()
@@ -407,6 +423,19 @@ class LocationTrackingService : Service() {
                 SystemClock.elapsedRealtime() + delayMs,
                 pending
             )
+        }
+
+        fun playBackupPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, PlayServicesLocationReceiver::class.java).apply {
+                action = PlayServicesLocationReceiver.ACTION_PLAY_LOCATION_UPDATE
+            }
+            // Play Services attaches LocationResult extras, so Android 12+ requires FLAG_MUTABLE.
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            return PendingIntent.getBroadcast(context, 4103, intent, flags)
         }
 
         fun cancelWatchdogAlarm(context: Context) {
