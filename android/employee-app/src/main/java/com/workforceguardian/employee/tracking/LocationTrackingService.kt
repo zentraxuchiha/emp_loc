@@ -33,6 +33,8 @@ import com.workforceguardian.core.network.LocationBatchRequest
 import com.workforceguardian.core.network.LocationPingInput
 import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
+import com.workforceguardian.core.network.friendlyApiError
+import kotlinx.coroutines.CancellationException
 import com.workforceguardian.employee.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -321,9 +323,15 @@ class LocationTrackingService : Service() {
                     return
                 }
             }
-            _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): HTTP ${e.code()}")
+            _state.value = _state.value.copy(
+                lastError = "Sync delayed (queued ${pendingPings.size}): ${friendlyApiError(e, "Server temporarily unavailable.")}"
+            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            _state.value = _state.value.copy(lastError = "Sync delayed (queued ${pendingPings.size}): ${e.message}")
+            _state.value = _state.value.copy(
+                lastError = "Sync delayed (queued ${pendingPings.size}): ${friendlyApiError(e, "Connection interrupted. Will retry.")}"
+            )
         } finally {
             isFlushing = false
             runCatching { if (wakeLock.isHeld) wakeLock.release() }
