@@ -798,17 +798,22 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    // Automatically request location + notification permissions (and GPS toggle) on first open
+    // Automatically request location + phone (SIM carrier/swap check) + notification permissions on first open
     LaunchedEffect(Unit) {
         val diag = DeviceDiagnosticsHelper.collect(context)
+        val sim = SimBindingHelper.read(context)
+        val perms = mutableListOf<String>()
         if (!diag.fineLocationGranted) {
-            val perms = mutableListOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            perms.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            perms.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (!sim.permissionGranted) {
+            perms.add(Manifest.permission.READ_PHONE_STATE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diag.fineLocationGranted) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (perms.isNotEmpty()) {
             permLauncher.launch(perms.toTypedArray())
         } else if (!diag.gpsEnabled) {
             promptEnableGps()
