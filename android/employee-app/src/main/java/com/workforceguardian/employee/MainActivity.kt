@@ -301,6 +301,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         placeholder = { Text("10-digit number / ১০ সংখ্যার নম্বর", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = Color(0xFFE2E8F0),
+                            focusedBorderColor = Color(0xFF0F766E)
+                        ),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
