@@ -89,10 +89,28 @@ private fun syncMapAnnotations(
     map.clear()
     markerEmployeeMap.clear()
 
-    // Render active geofences beneath employee markers
-    val fenceFill = Color.argb(42, 37, 99, 235)
-    val fenceStroke = Color.argb(200, 37, 99, 235)
+    // Render active geofences beneath employee markers.
+    // Keep PolygonOptions stroke transparent to avoid MapLibre's thin black corner artifact,
+    // and draw the border cleanly with PolylineOptions.
     for (fence in geofences) {
+        val lowerName = fence.name.lowercase()
+        val (fenceFill, fenceStroke, strokeWidth) = when {
+            "primary" in lowerName -> Triple(
+                Color.argb(46, 220, 38, 38),
+                Color.argb(230, 220, 38, 38),
+                3.5f
+            )
+            "secondary" in lowerName -> Triple(
+                Color.argb(30, 17, 24, 39),
+                Color.argb(230, 17, 24, 39),
+                3.0f
+            )
+            else -> Triple(
+                Color.argb(40, 37, 99, 235),
+                Color.argb(210, 37, 99, 235),
+                2.5f
+            )
+        }
         val cLat = fence.centerLat
         val cLon = fence.centerLon
         val rad = fence.radiusMeters
@@ -113,13 +131,14 @@ private fun syncMapAnnotations(
                 PolygonOptions()
                     .addAll(pts)
                     .fillColor(fenceFill)
-                    .strokeColor(fenceStroke)
+                    .strokeColor(Color.TRANSPARENT)
             )
+            val closedPts = if (pts.first() == pts.last()) pts else pts + pts.first()
             map.addPolyline(
                 PolylineOptions()
-                    .addAll(pts)
+                    .addAll(closedPts)
                     .color(fenceStroke)
-                    .width(2.5f)
+                    .width(strokeWidth)
             )
         }
     }
@@ -273,7 +292,7 @@ private fun buildSignature(
         "${it.userId}:${it.latitude}:${it.longitude}:${it.trackingStatus}:${it.batteryPercent}:${it.fullName}"
     }
     val geoSig = geofences.joinToString("|") {
-        "${it.id}:${it.centerLat}:${it.centerLon}:${it.radiusMeters}"
+        "${it.id}:${it.name}:${it.centerLat}:${it.centerLon}:${it.radiusMeters}"
     }
     val pickSig = pickedLocation?.let { "${it.first},${it.second}" } ?: ""
     return "$empSig#$geoSig#${routeHistory.size}#$pickSig"

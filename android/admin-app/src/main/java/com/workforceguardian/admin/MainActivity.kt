@@ -977,8 +977,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
 
     if (showCreateGeofenceDialog && pickedGeofenceLatLon != null) {
         val (lat, lon) = pickedGeofenceLatLon!!
-        var fenceName by remember(lat, lon) { mutableStateOf("Zone ${geofences.size + 1}") }
-        var radiusMeters by remember(lat, lon) { mutableStateOf(300f) }
+        var zoneType by remember(lat, lon) { mutableStateOf("primary") }
+        var fenceName by remember(lat, lon) { mutableStateOf("Primary - Equipment Controller") }
+        var radiusMeters by remember(lat, lon) { mutableStateOf(60f) }
         var saving by remember { mutableStateOf(false) }
         var geoError by remember { mutableStateOf<String?>(null) }
 
@@ -997,6 +998,30 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = zoneType == "primary",
+                            onClick = {
+                                zoneType = "primary"
+                                if (!fenceName.contains("primary", ignoreCase = true)) {
+                                    fenceName = "Primary - Equipment Controller"
+                                }
+                                if (radiusMeters > 150f) radiusMeters = 60f
+                            },
+                            label = { Text("Primary (Red)") }
+                        )
+                        FilterChip(
+                            selected = zoneType == "secondary",
+                            onClick = {
+                                zoneType = "secondary"
+                                if (!fenceName.contains("secondary", ignoreCase = true)) {
+                                    fenceName = "Secondary - Zone"
+                                }
+                                if (radiusMeters < 150f) radiusMeters = 300f
+                            },
+                            label = { Text("Secondary (Black)") }
+                        )
+                    }
                     OutlinedTextField(
                         value = fenceName,
                         onValueChange = { fenceName = it },
@@ -1008,7 +1033,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     Slider(
                         value = radiusMeters,
                         onValueChange = { radiusMeters = it },
-                        valueRange = 100f..2000f
+                        valueRange = 15f..2000f
                     )
                     geoError?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
                 }
