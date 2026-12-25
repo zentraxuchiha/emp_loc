@@ -58,6 +58,43 @@ class TokenStore(private val appContext: Context) {
         get() = prefs.getString(KEY_BOUND_SIM_SUMMARY, null)
         set(value) = prefs.edit().putString(KEY_BOUND_SIM_SUMMARY, value).apply()
 
+    var pendingApprovalToken: String?
+        get() = prefs.getString(KEY_PENDING_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_TOKEN, value).apply()
+
+    var pendingApprovalEmail: String?
+        get() = prefs.getString(KEY_PENDING_EMAIL, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_EMAIL, value).apply()
+
+    var pendingApprovalName: String?
+        get() = prefs.getString(KEY_PENDING_NAME, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_NAME, value).apply()
+
+    var pendingApprovalPhone: String?
+        get() = prefs.getString(KEY_PENDING_PHONE, null)
+        set(value) = prefs.edit().putString(KEY_PENDING_PHONE, value).apply()
+
+    val isPendingApproval: Boolean
+        get() = !pendingApprovalToken.isNullOrBlank()
+
+    fun savePendingApproval(token: String, email: String?, fullName: String?, phone: String?) {
+        prefs.edit()
+            .putString(KEY_PENDING_TOKEN, token)
+            .putString(KEY_PENDING_EMAIL, email)
+            .putString(KEY_PENDING_NAME, fullName)
+            .putString(KEY_PENDING_PHONE, phone)
+            .apply()
+    }
+
+    fun clearPendingApproval() {
+        prefs.edit()
+            .remove(KEY_PENDING_TOKEN)
+            .remove(KEY_PENDING_EMAIL)
+            .remove(KEY_PENDING_NAME)
+            .remove(KEY_PENDING_PHONE)
+            .apply()
+    }
+
     fun getOrCreateDeviceFingerprint(): String {
         // Prefer hardware/signing-key-scoped ANDROID_ID so Clear Data or Reinstall
         // cannot spoof a new device fingerprint on the same physical phone.
@@ -118,6 +155,10 @@ class TokenStore(private val appContext: Context) {
         private const val KEY_USER_ID = "user_id"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_EMAIL = "user_email"
+        private const val KEY_PENDING_TOKEN = "pending_approval_token"
+        private const val KEY_PENDING_EMAIL = "pending_approval_email"
+        private const val KEY_PENDING_NAME = "pending_approval_name"
+        private const val KEY_PENDING_PHONE = "pending_approval_phone"
         private const val KEY_ACTIVE_SHIFT_ID = "active_shift_id"
         private const val KEY_LAST_SYNC = "last_sync"
         private const val KEY_CONSENT_ACCEPTED = "consent_accepted"

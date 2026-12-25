@@ -106,6 +106,7 @@ import com.workforceguardian.core.network.DeviceDiagnosticsRequest
 import com.workforceguardian.core.network.DeviceRegisterRequest
 import com.workforceguardian.core.network.EmailOtpRequest
 import com.workforceguardian.core.network.EmailOtpVerifyRequest
+import com.workforceguardian.core.network.PendingStatusRequest
 import com.workforceguardian.core.network.PhoneOtpRequest
 import com.workforceguardian.core.network.PhoneOtpVerifyRequest
 import com.workforceguardian.core.network.GoogleAuthRequest
@@ -151,16 +152,249 @@ private fun EmployeeAppRoot(tokenStore: TokenStore) {
         return
     }
     var loggedIn by remember { mutableStateOf(tokenStore.isLoggedIn) }
-    if (!loggedIn) {
-        AuthScreen(tokenStore = tokenStore, onAuthenticated = { loggedIn = true })
-    } else {
-        EmployeeMainScreen(
+    var pendingApproval by remember { mutableStateOf(tokenStore.isPendingApproval) }
+    var authBannerError by remember { mutableStateOf<String?>(null) }
+    when {
+        loggedIn -> EmployeeMainScreen(
             tokenStore = tokenStore,
             onLogout = {
                 tokenStore.clearSession()
                 loggedIn = false
             }
         )
+        pendingApproval -> PendingApprovalScreen(
+            tokenStore = tokenStore,
+            onApproved = {
+                pendingApproval = false
+                authBannerError = null
+                loggedIn = true
+            },
+            onCleared = { message ->
+                tokenStore.clearPendingApproval()
+                pendingApproval = false
+                authBannerError = message
+            }
+        )
+        else -> AuthScreen(
+            tokenStore = tokenStore,
+            initialError = authBannerError,
+            onAuthenticated = {
+                authBannerError = null
+                loggedIn = true
+            },
+            onPendingApproval = {
+                authBannerError = null
+                pendingApproval = true
+            }
+        )
+    }
+}
+
+private data class ParsedPendingApproval(
+    val token: String,
+    val email: String?,
+    val fullName: String?,
+    val phone: String?
+)
+
+private fun extractPendingApproval(err: Throwable): ParsedPendingApproval? {
+    val http = err as? HttpException ?: return null
+    if (http.code() != 403) return null
+    return runCatching {
+        val raw = http.response()?.errorBody()?.string() ?: return null
+        val json = JSONObject(raw)
+        val token = json.optString("pending_token", "").trim()
+        if (token.length < 20) return null
+        ParsedPendingApproval(
+            token = token,
+            email = json.optString("email").takeIf { it.isNotBlank() && it != "null" },
+            fullName = json.optString("full_name").takeIf { it.isNotBlank() && it != "null" },
+            phone = json.optString("phone").takeIf { it.isNotBlank() && it != "null" }
+        )
+    }.getOrNull()
+}
+
+@Composable
+private fun PendingApprovalScreen(
+    tokenStore: TokenStore,
+    onApproved: () -> Unit,
+    onCleared: (String?) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var lastError by remember { mutableStateOf<String?>(null) }
+
+    suspend fun pollOnce(manual: Boolean) {
+        val pToken = tokenStore.pendingApprovalToken ?: run {
+            onCleared(null)
+            return
+        }
+        if (manual) checking = true
+        runCatching {
+            val api = WorkforceApi.create(tokenStore)
+            val diag = DeviceDiagnosticsHelper.collect(context)
+            val fp = tokenStore.getOrCreateDeviceFingerprint()
+            api.checkPendingStatus(
+                PendingStatusRequest(
+                    pendingToken = pToken,
+                    deviceFingerprint = fp,
+                    manufacturer = diag.manufacturer,
+                    model = diag.model,
+                    androidVersion = diag.androidVersion,
+                    sdkInt = diag.sdkInt
+                )
+            )
+        }.onSuccess { res ->
+            lastError = null
+            when (res.status) {
+                "approved" -> {
+                    val tokens = res.tokens
+                    if (tokens != null) {
+                        tokenStore.saveSession(tokens)
+                        tokenStore.consentAccepted = true
+                        tokenStore.clearPendingApproval()
+                        onApproved()
+                    }
+                }
+                "pending" -> {
+                    tokenStore.savePendingApproval(
+                        pToken,
+                        res.email ?: tokenStore.pendingApprovalEmail,
+                        res.fullName ?: tokenStore.pendingApprovalName,
+                        res.phone ?: tokenStore.pendingApprovalPhone
+                    )
+                }
+                "rejected" -> onCleared("Access denied by administrator. / অ্যাডমিন আপনার অনুরোধ প্রত্যাখ্যান করেছেন।")
+                "revoked" -> onCleared("You are revoked / আপনার অ্যাকাউন্ট বাতিল করা হয়েছে।")
+                "deleted" -> onCleared("This request was removed by administrator. / অ্যাডমিন এই অনুরোধটি মুছে দিয়েছেন।")
+                else -> {}
+            }
+        }.onFailure { err ->
+            val http = err as? HttpException
+            if (http?.code() == 401 || http?.code() == 403) {
+                onCleared(extractFriendlyHttpError(err, "Please sign in again."))
+            } else if (manual) {
+                lastError = extractFriendlyHttpError(err, "Unable to reach server.")
+            }
+        }
+        if (manual) checking = false
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            pollOnce(manual = false)
+            kotlinx.coroutines.delay(4_000L)
+        }
+    }
+
+    Scaffold(containerColor = Color(0xFFF8FAFC)) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(36.dp),
+                        strokeWidth = 3.dp,
+                        color = Color(0xFF0F766E)
+                    )
+                    Text(
+                        "Pending for Verification",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
+                    Text(
+                        "যাচাইকরণের জন্য অপেক্ষমাণ",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
+                    Text(
+                        "Your account request has been sent to the administrator. You will be logged in automatically once approved — no need to sign in again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF334155)
+                    )
+                    Text(
+                        "আপনার অ্যাকাউন্টের অনুরোধ অ্যাডমিনের কাছে পাঠানো হয়েছে। অ্যাডমিন অনুমোদন করলেই আপনি স্বয়ংক্রিয়ভাবে ড্যাশবোর্ডে প্রবেশ করবেন — পুনরায় লগইন করার প্রয়োজন নেই।",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF334155)
+                    )
+                    val email = tokenStore.pendingApprovalEmail
+                    val phone = tokenStore.pendingApprovalPhone
+                    if (!email.isNullOrBlank() || !phone.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF1F5F9)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (!email.isNullOrBlank()) {
+                                    Text(
+                                        "Email: $email",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF0F172A),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                if (!phone.isNullOrBlank()) {
+                                    Text(
+                                        "Mobile: $phone",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF0F172A),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!lastError.isNullOrBlank()) {
+                        Text(
+                            lastError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusRiskRed
+                        )
+                    }
+                    Button(
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        enabled = !checking,
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { scope.launch { pollOnce(manual = true) } }
+                    ) {
+                        if (checking) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Checking...")
+                        } else {
+                            Text("Check Status / অবস্থা দেখুন")
+                        }
+                    }
+                    TextButton(onClick = { onCleared(null) }) {
+                        Text("Use different account", color = Color(0xFF64748B))
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            DeveloperCreditFooter()
+        }
     }
 }
 
@@ -197,7 +431,12 @@ private fun extractFriendlyHttpError(err: Throwable, fallback: String): String =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
+private fun AuthScreen(
+    tokenStore: TokenStore,
+    initialError: String? = null,
+    onAuthenticated: () -> Unit,
+    onPendingApproval: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -216,53 +455,8 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     var otpCode by remember { mutableStateOf("") }
     var otpSent by remember { mutableStateOf(false) }
     var isOtpLoading by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(initialError) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
-    var pendingGoogleIdToken by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(pendingGoogleIdToken) {
-        val idToken = pendingGoogleIdToken ?: return@LaunchedEffect
-        val api = WorkforceApi.create(tokenStore)
-        val diag = DeviceDiagnosticsHelper.collect(context)
-        val fp = tokenStore.getOrCreateDeviceFingerprint()
-        while (pendingGoogleIdToken == idToken) {
-            kotlinx.coroutines.delay(4_000L)
-            val attempt = runCatching {
-                api.googleSignIn(
-                    GoogleAuthRequest(
-                        idToken = idToken,
-                        phone = mobileNumber.trim().ifBlank { null },
-                        phoneVerificationToken = verifiedPhoneToken,
-                        consentAccepted = true,
-                        deviceFingerprint = fp,
-                        manufacturer = diag.manufacturer,
-                        model = diag.model,
-                        androidVersion = diag.androidVersion,
-                        sdkInt = diag.sdkInt
-                    )
-                )
-            }
-            attempt.onSuccess { tokens ->
-                tokenStore.saveSession(tokens)
-                tokenStore.consentAccepted = true
-                pendingGoogleIdToken = null
-                infoMessage = null
-                statusMessage = null
-                onAuthenticated()
-                return@LaunchedEffect
-            }.onFailure { err ->
-                val msg = extractFriendlyHttpError(err, "")
-                val stillPending = msg.contains("awaiting administrator approval", ignoreCase = true) ||
-                    msg.contains("Access request sent", ignoreCase = true)
-                if (!stillPending) {
-                    pendingGoogleIdToken = null
-                    infoMessage = null
-                    statusMessage = msg.ifBlank { "Please sign in with Google again." }
-                    return@LaunchedEffect
-                }
-            }
-        }
-    }
 
     Scaffold(
         containerColor = Color(0xFFF8FAFC)
@@ -520,18 +714,15 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     tokenStore.saveSession(tokens)
                                     tokenStore.consentAccepted = true
                                 }.onSuccess {
-                                    pendingGoogleIdToken = null
+                                    tokenStore.clearPendingApproval()
                                     onAuthenticated()
                                 }.onFailure { err ->
-                                    val msg = extractFriendlyHttpError(err, "Google Sign-In failed")
-                                    val isPending = msg.contains("awaiting administrator approval", ignoreCase = true) ||
-                                        msg.contains("Access request sent", ignoreCase = true)
-                                    if (isPending && !lastGoogleIdToken.isNullOrBlank()) {
-                                        pendingGoogleIdToken = lastGoogleIdToken
-                                        statusMessage = null
-                                        infoMessage = "Waiting for administrator approval — you will be signed in automatically once accepted."
+                                    val pending = extractPendingApproval(err)
+                                    if (pending != null) {
+                                        tokenStore.savePendingApproval(pending.token, pending.email, pending.fullName, pending.phone)
+                                        onPendingApproval()
                                     } else {
-                                        statusMessage = msg
+                                        statusMessage = extractFriendlyHttpError(err, "Google Sign-In failed")
                                     }
                                 }
                                 isGoogleLoading = false
@@ -719,9 +910,16 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                                 tokenStore.saveSession(tokens)
                                                 tokenStore.consentAccepted = true
                                             }.onSuccess {
+                                                tokenStore.clearPendingApproval()
                                                 onAuthenticated()
                                             }.onFailure { err ->
-                                                statusMessage = extractFriendlyHttpError(err, "Code verification failed")
+                                                val pending = extractPendingApproval(err)
+                                                if (pending != null) {
+                                                    tokenStore.savePendingApproval(pending.token, pending.email, pending.fullName, pending.phone)
+                                                    onPendingApproval()
+                                                } else {
+                                                    statusMessage = extractFriendlyHttpError(err, "Code verification failed")
+                                                }
                                             }
                                             isOtpLoading = false
                                         }

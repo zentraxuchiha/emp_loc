@@ -115,3 +115,39 @@ def decode_phone_verification_token(token: str) -> str:
     if sum(c.isdigit() for c in phone) < 10:
         raise jwt.InvalidTokenError("Invalid phone number in token")
     return phone
+
+
+def create_pending_approval_token(
+    *,
+    user_id: str,
+    org_id: str,
+    device_fingerprint: Optional[str] = None,
+    ttl_days: int = 30,
+) -> str:
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(days=ttl_days)
+    payload: Dict[str, Any] = {
+        "sub": user_id,
+        "org_id": org_id,
+        "type": "pending_approval",
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+        "jti": secrets.token_hex(12),
+    }
+    if device_fingerprint:
+        payload["fp"] = device_fingerprint.strip()
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def decode_pending_approval_token(token: str) -> Dict[str, Any]:
+    settings = get_settings()
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub", "org_id", "type"]},
+    )
+    if payload.get("type") != "pending_approval":
+        raise jwt.InvalidTokenError("Invalid pending approval token")
+    return payload

@@ -354,6 +354,26 @@ data class SmsQueueAckRequest(
     val success: Boolean = true
 )
 
+data class PendingStatusRequest(
+    @SerializedName("pending_token") val pendingToken: String,
+    @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,
+    val manufacturer: String? = null,
+    val model: String? = null,
+    @SerializedName("android_version") val androidVersion: String? = null,
+    @SerializedName("sdk_int") val sdkInt: Int? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("has_play_services") val hasPlayServices: Boolean = true
+)
+
+data class PendingStatusResponse(
+    val status: String,
+    val email: String? = null,
+    @SerializedName("full_name") val fullName: String? = null,
+    val phone: String? = null,
+    val message: String? = null,
+    val tokens: TokenResponse? = null
+)
+
 data class EmailOtpVerifyRequest(
     val email: String,
     val otp: String,

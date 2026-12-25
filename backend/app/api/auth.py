@@ -11,6 +11,7 @@ logger = logging.getLogger("karmdrishti.email")
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -20,7 +21,9 @@ from app.core.database import get_db
 from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
+    create_pending_approval_token,
     create_phone_verification_token,
+    decode_pending_approval_token,
     decode_phone_verification_token,
     generate_opaque_token,
     hash_password,
@@ -52,6 +55,8 @@ from app.schemas.api import (
     ForgotPasswordVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
+    PendingStatusRequest,
+    PendingStatusResponse,
     PhoneOtpRequest,
     PhoneOtpVerifyRequest,
     PhoneOtpVerifyResponse,
@@ -467,9 +472,10 @@ async def google_sign_in(
             )
         if not user.is_active:
             if user.consent_version == "pending":
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Your account is awaiting administrator approval.",
+                return _pending_approval_json(
+                    user,
+                    payload.device_fingerprint,
+                    "Your account is awaiting administrator approval.",
                 )
             if user.consent_version == "rejected":
                 raise HTTPException(
@@ -564,9 +570,10 @@ async def google_sign_in(
             details={"email": email, "method": "google"},
         )
         db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access request sent. Waiting for administrator approval.",
+        return _pending_approval_json(
+            user,
+            payload.device_fingerprint,
+            "Access request sent. Waiting for administrator approval.",
         )
 
     device_id = _bind_or_verify_device(
@@ -727,6 +734,109 @@ def _normalize_in_phone(raw_phone: str) -> str:
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="Please enter a valid 10-digit mobile number.",
+    )
+
+
+def _pending_approval_json(user: User, device_fp: str | None, detail: str) -> JSONResponse:
+    token = create_pending_approval_token(
+        user_id=user.id,
+        org_id=user.org_id,
+        device_fingerprint=device_fp,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={
+            "detail": detail,
+            "pending_token": token,
+            "email": user.email,
+            "full_name": user.full_name,
+            "phone": user.phone,
+        },
+    )
+
+
+@router.post("/pending-status", response_model=PendingStatusResponse)
+def check_pending_approval_status(
+    payload: PendingStatusRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    try:
+        claims = decode_pending_approval_token(payload.pending_token)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verification session expired. Please sign in again.",
+        )
+
+    token_fp = (claims.get("fp") or "").strip()
+    req_fp = (payload.device_fingerprint or "").strip()
+    if token_fp and req_fp and token_fp != req_fp:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verification session does not belong to this device.",
+        )
+
+    user = db.get(User, claims["sub"])
+    if not user or user.org_id != claims["org_id"]:
+        return PendingStatusResponse(
+            status="deleted",
+            message="This request was removed by administrator.",
+        )
+    if user.role != UserRole.EMPLOYEE.value:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid account role.")
+
+    if not user.is_active:
+        if user.consent_version == "pending":
+            return PendingStatusResponse(
+                status="pending",
+                email=user.email,
+                full_name=user.full_name,
+                phone=user.phone,
+                message="Your account is awaiting administrator approval.",
+            )
+        if user.consent_version == "rejected":
+            return PendingStatusResponse(
+                status="rejected",
+                message="Access denied by administrator.",
+            )
+        return PendingStatusResponse(
+            status="revoked",
+            message="You are revoked",
+        )
+
+    now = datetime.now(timezone.utc)
+    device_id = _bind_or_verify_device(
+        db,
+        user=user,
+        fingerprint=payload.device_fingerprint or token_fp or None,
+        manufacturer=payload.manufacturer,
+        model=payload.model,
+        android_version=payload.android_version,
+        sdk_int=payload.sdk_int,
+        app_version=payload.app_version,
+        has_play_services=payload.has_play_services,
+        now=now,
+    )
+    user.last_login_at = now
+    tokens = _issue_session_tokens(db, user, device_id=device_id)
+    record_audit_log(
+        db,
+        org_id=user.org_id,
+        actor_user_id=user.id,
+        action="auth.pending_approved_auto_login",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": user.email, "device_id": device_id},
+    )
+    db.commit()
+    return PendingStatusResponse(
+        status="approved",
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        tokens=tokens,
     )
 
 
@@ -891,9 +1001,10 @@ async def verify_email_otp(
             )
         if not user.is_active:
             if user.consent_version == "pending":
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Your account is awaiting administrator approval.",
+                return _pending_approval_json(
+                    user,
+                    payload.device_fingerprint,
+                    "Your account is awaiting administrator approval.",
                 )
             if user.consent_version == "rejected":
                 raise HTTPException(
@@ -987,9 +1098,10 @@ async def verify_email_otp(
             details={"email": email, "method": "email_otp"},
         )
         db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access request sent. Waiting for administrator approval.",
+        return _pending_approval_json(
+            user,
+            payload.device_fingerprint,
+            "Access request sent. Waiting for administrator approval.",
         )
 
     device_id = _bind_or_verify_device(

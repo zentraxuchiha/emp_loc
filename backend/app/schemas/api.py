@@ -92,6 +92,26 @@ class SmsQueueAckRequest(BaseModel):
     success: bool = True
 
 
+class PendingStatusRequest(BaseModel):
+    pending_token: str = Field(min_length=20)
+    device_fingerprint: Optional[str] = Field(default=None, max_length=128)
+    manufacturer: Optional[str] = Field(default=None, max_length=80)
+    model: Optional[str] = Field(default=None, max_length=120)
+    android_version: Optional[str] = Field(default=None, max_length=32)
+    sdk_int: Optional[int] = Field(default=None, ge=21, le=50)
+    app_version: Optional[str] = Field(default=None, max_length=32)
+    has_play_services: bool = True
+
+
+class PendingStatusResponse(BaseModel):
+    status: str  # pending | approved | rejected | revoked | deleted
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    message: Optional[str] = None
+    tokens: Optional[TokenResponse] = None
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)

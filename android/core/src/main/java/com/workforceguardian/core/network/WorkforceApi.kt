@@ -83,6 +83,9 @@ interface WorkforceApi {
     @POST("api/v1/auth/phone-otp/verify")
     suspend fun verifyPhoneOtp(@Body body: PhoneOtpVerifyRequest): PhoneOtpVerifyResponse
 
+    @POST("api/v1/auth/pending-status")
+    suspend fun checkPendingStatus(@Body body: PendingStatusRequest): PendingStatusResponse
+
     @GET("api/v1/admin/sms-queue")
     suspend fun claimSmsQueue(): List<SmsQueueItemResponse>
 
@@ -230,6 +233,7 @@ interface WorkforceApi {
                         path.endsWith("/auth/forgot-password/verify") ||
                         path.endsWith("/auth/phone-otp/request") ||
                         path.endsWith("/auth/phone-otp/verify") ||
+                        path.endsWith("/auth/pending-status") ||
                         path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
@@ -249,6 +253,7 @@ interface WorkforceApi {
                         path.endsWith("/auth/forgot-password/verify") ||
                         path.endsWith("/auth/phone-otp/request") ||
                         path.endsWith("/auth/phone-otp/verify") ||
+                        path.endsWith("/auth/pending-status") ||
                         path.endsWith("/auth/refresh")
                     ) {
                         return@authenticator null
