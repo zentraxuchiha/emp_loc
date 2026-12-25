@@ -22,6 +22,7 @@ from app.models.entities import (
     RefreshToken,
     Shift,
     ShiftStatus,
+    SmsOtpQueueItem,
     User,
     UserRole,
 )
@@ -33,6 +34,8 @@ from app.schemas.api import (
     EmployeeUpdateRequest,
     IntegrityEventResponse,
     InvitationResponse,
+    SmsQueueAckRequest,
+    SmsQueueItemResponse,
     UserSummary,
 )
 from app.services.audit import record_audit_log
@@ -428,3 +431,54 @@ def run_retention_cleanup(
     )
     db.commit()
     return {"retention_days": retention_days, "deleted_rows": deleted}
+
+
+@router.get("/sms-queue", response_model=list[SmsQueueItemResponse])
+def claim_pending_sms_queue(
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Claim pending employee OTP SMS messages for dispatch via the Admin phone's SIM."""
+    now = datetime.now(timezone.utc)
+    db.execute(delete(SmsOtpQueueItem).where(SmsOtpQueueItem.expires_at < now))
+    stale_claim = now - timedelta(seconds=30)
+    rows = db.scalars(
+        select(SmsOtpQueueItem)
+        .where(
+            SmsOtpQueueItem.message != "",
+            (
+                (SmsOtpQueueItem.status == "pending")
+                | ((SmsOtpQueueItem.status == "claimed") & (SmsOtpQueueItem.claimed_at < stale_claim))
+            ),
+        )
+        .order_by(SmsOtpQueueItem.created_at.asc())
+        .limit(5)
+    ).all()
+    out: list[SmsQueueItemResponse] = []
+    for row in rows:
+        row.status = "claimed"
+        row.claimed_at = now
+        out.append(SmsQueueItemResponse(id=row.id, phone=row.phone, message=row.message, created_at=row.created_at))
+    db.commit()
+    return out
+
+
+@router.post("/sms-queue/{item_id}/ack", status_code=status.HTTP_204_NO_CONTENT)
+def ack_sms_queue_item(
+    item_id: str,
+    payload: SmsQueueAckRequest,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Mark a claimed OTP SMS as sent/failed and immediately wipe the plaintext message."""
+    row = db.get(SmsOtpQueueItem, item_id)
+    if not row:
+        return
+    now = datetime.now(timezone.utc)
+    if payload.success:
+        row.status = "sent"
+        row.sent_at = now
+        row.message = ""
+    else:
+        row.status = "failed"
+    db.commit()

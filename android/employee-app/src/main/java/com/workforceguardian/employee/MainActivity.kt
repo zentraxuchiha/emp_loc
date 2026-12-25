@@ -337,11 +337,6 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, Color(0xFF0F766E)),
                                 onClick = {
-                                    val act = context as? Activity
-                                    if (act == null) {
-                                        statusMessage = "Unable to start SMS verification."
-                                        return@OutlinedButton
-                                    }
                                     val digits = mobileNumber.filter { it.isDigit() }
                                     val e164 = if (mobileNumber.trim().startsWith("+")) {
                                         mobileNumber.trim()
@@ -351,45 +346,19 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     smsSending = true
                                     statusMessage = null
                                     infoMessage = null
-                                    val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-                                        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                                            FirebaseAuth.getInstance().signInWithCredential(credential)
-                                                .addOnSuccessListener { res ->
-                                                    res.user?.getIdToken(false)?.addOnSuccessListener { tokenRes ->
-                                                        verifiedPhoneToken = tokenRes.token
-                                                        verifiedPhoneDisplay = res.user?.phoneNumber ?: e164
-                                                        smsSending = false
-                                                        smsVerifying = false
-                                                        infoMessage = "Mobile number verified."
-                                                    }?.addOnFailureListener { e ->
-                                                        smsSending = false
-                                                        statusMessage = e.message ?: "Failed to read verification token."
-                                                    }
-                                                }
-                                                .addOnFailureListener { e ->
-                                                    smsSending = false
-                                                    statusMessage = e.message ?: "SMS verification failed."
-                                                }
-                                        }
-
-                                        override fun onVerificationFailed(e: FirebaseException) {
+                                    scope.launch {
+                                        runCatching {
+                                            val api = WorkforceApi.create(tokenStore)
+                                            api.requestPhoneOtp(PhoneOtpRequest(phone = e164))
+                                        }.onSuccess { res ->
+                                            smsVerificationId = res.phone
                                             smsSending = false
-                                            statusMessage = e.message ?: "SMS verification failed."
-                                        }
-
-                                        override fun onCodeSent(verificationId: String, token: PhoneAuthProvider.ForceResendingToken) {
-                                            smsVerificationId = verificationId
+                                            infoMessage = "Code queued for ${res.phone}. Check your SMS in a few seconds."
+                                        }.onFailure { err ->
                                             smsSending = false
-                                            infoMessage = "SMS code sent to $e164."
+                                            statusMessage = extractFriendlyHttpError(err, "Could not request SMS code")
                                         }
                                     }
-                                    val options = PhoneAuthOptions.newBuilder(FirebaseAuth.getInstance())
-                                        .setPhoneNumber(e164)
-                                        .setTimeout(60L, TimeUnit.SECONDS)
-                                        .setActivity(act)
-                                        .setCallbacks(callbacks)
-                                        .build()
-                                    PhoneAuthProvider.verifyPhoneNumber(options)
                                 }
                             ) {
                                 if (smsSending) {
@@ -419,26 +388,23 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     enabled = !smsVerifying && smsCode.length == 6,
                                     shape = RoundedCornerShape(10.dp),
                                     onClick = {
-                                        val vId = smsVerificationId ?: return@Button
+                                        val targetPhone = smsVerificationId ?: return@Button
                                         smsVerifying = true
                                         statusMessage = null
-                                        val cred = PhoneAuthProvider.getCredential(vId, smsCode.trim())
-                                        FirebaseAuth.getInstance().signInWithCredential(cred)
-                                            .addOnSuccessListener { res ->
-                                                res.user?.getIdToken(false)?.addOnSuccessListener { tokenRes ->
-                                                    verifiedPhoneToken = tokenRes.token
-                                                    verifiedPhoneDisplay = res.user?.phoneNumber ?: mobileNumber
-                                                    smsVerifying = false
-                                                    infoMessage = "Mobile number verified."
-                                                }?.addOnFailureListener { e ->
-                                                    smsVerifying = false
-                                                    statusMessage = e.message ?: "Token retrieval failed."
-                                                }
-                                            }
-                                            .addOnFailureListener { e ->
+                                        scope.launch {
+                                            runCatching {
+                                                val api = WorkforceApi.create(tokenStore)
+                                                api.verifyPhoneOtp(PhoneOtpVerifyRequest(phone = targetPhone, otp = smsCode.trim()))
+                                            }.onSuccess { res ->
+                                                verifiedPhoneToken = res.phoneVerificationToken
+                                                verifiedPhoneDisplay = res.phone
                                                 smsVerifying = false
-                                                statusMessage = e.message ?: "Invalid SMS code."
+                                                infoMessage = "Mobile number verified."
+                                            }.onFailure { err ->
+                                                smsVerifying = false
+                                                statusMessage = extractFriendlyHttpError(err, "Invalid SMS code")
                                             }
+                                        }
                                     }
                                 ) {
                                     if (smsVerifying) {
@@ -493,7 +459,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                         GoogleAuthRequest(
                                             idToken = googleCred.idToken,
                                             phone = mobileNumber.trim().ifBlank { null },
-                                            firebasePhoneIdToken = verifiedPhoneToken,
+                                            phoneVerificationToken = verifiedPhoneToken,
                                             consentAccepted = true,
                                             deviceFingerprint = fp,
                                             manufacturer = diag.manufacturer,
@@ -682,7 +648,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                                         otp = otpCode.trim(),
                                                         fullName = otpFullName.trim().ifBlank { null },
                                                         phone = mobileNumber.trim().ifBlank { null },
-                                                        firebasePhoneIdToken = verifiedPhoneToken,
+                                                        phoneVerificationToken = verifiedPhoneToken,
                                                         consentAccepted = true,
                                                         deviceFingerprint = fp,
                                                         manufacturer = diag.manufacturer,

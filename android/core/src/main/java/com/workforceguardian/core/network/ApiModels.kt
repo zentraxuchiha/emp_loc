@@ -31,6 +31,7 @@ data class GoogleAuthRequest(
     @SerializedName("id_token") val idToken: String,
     val phone: String? = null,
     @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
+    @SerializedName("phone_verification_token") val phoneVerificationToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,
@@ -320,12 +321,46 @@ data class ForgotPasswordVerifyRequest(
     @SerializedName("new_password") val newPassword: String
 )
 
+data class PhoneOtpRequest(
+    val phone: String
+)
+
+data class PhoneOtpRequestResponse(
+    val status: String,
+    val phone: String,
+    @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 600
+)
+
+data class PhoneOtpVerifyRequest(
+    val phone: String,
+    val otp: String
+)
+
+data class PhoneOtpVerifyResponse(
+    val status: String,
+    val phone: String,
+    @SerializedName("phone_verification_token") val phoneVerificationToken: String,
+    @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 1800
+)
+
+data class SmsQueueItemResponse(
+    val id: String,
+    val phone: String,
+    val message: String,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class SmsQueueAckRequest(
+    val success: Boolean = true
+)
+
 data class EmailOtpVerifyRequest(
     val email: String,
     val otp: String,
     @SerializedName("full_name") val fullName: String? = null,
     val phone: String? = null,
     @SerializedName("firebase_phone_id_token") val firebasePhoneIdToken: String? = null,
+    @SerializedName("phone_verification_token") val phoneVerificationToken: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,

@@ -77,6 +77,21 @@ interface WorkforceApi {
     @POST("api/v1/auth/forgot-password/verify")
     suspend fun verifyPasswordReset(@Body body: ForgotPasswordVerifyRequest)
 
+    @POST("api/v1/auth/phone-otp/request")
+    suspend fun requestPhoneOtp(@Body body: PhoneOtpRequest): PhoneOtpRequestResponse
+
+    @POST("api/v1/auth/phone-otp/verify")
+    suspend fun verifyPhoneOtp(@Body body: PhoneOtpVerifyRequest): PhoneOtpVerifyResponse
+
+    @GET("api/v1/admin/sms-queue")
+    suspend fun claimSmsQueue(): List<SmsQueueItemResponse>
+
+    @POST("api/v1/admin/sms-queue/{itemId}/ack")
+    suspend fun ackSmsQueueItem(
+        @Path("itemId") itemId: String,
+        @Body body: SmsQueueAckRequest
+    )
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
 
@@ -213,6 +228,8 @@ interface WorkforceApi {
                         path.endsWith("/auth/email-otp/verify") ||
                         path.endsWith("/auth/forgot-password/request") ||
                         path.endsWith("/auth/forgot-password/verify") ||
+                        path.endsWith("/auth/phone-otp/request") ||
+                        path.endsWith("/auth/phone-otp/verify") ||
                         path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
@@ -230,6 +247,8 @@ interface WorkforceApi {
                         path.endsWith("/auth/email-otp/verify") ||
                         path.endsWith("/auth/forgot-password/request") ||
                         path.endsWith("/auth/forgot-password/verify") ||
+                        path.endsWith("/auth/phone-otp/request") ||
+                        path.endsWith("/auth/phone-otp/verify") ||
                         path.endsWith("/auth/refresh")
                     ) {
                         return@authenticator null

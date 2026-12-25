@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -533,10 +534,24 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val smsPrefs = remember { context.getSharedPreferences("karmdrishti_admin_sms", Context.MODE_PRIVATE) }
+    var smsRelayEnabled by remember { mutableStateOf(smsPrefs.getBoolean("enabled", true)) }
+    var smsSentCount by remember { mutableIntStateOf(smsPrefs.getInt("sent_count", 0)) }
+    var hasSmsPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSmsPermission = granted
+    }
 
     LaunchedEffect(Unit) {
         ensureAdminAlertChannel(context)
@@ -545,6 +560,27 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         ) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+        }
+    }
+
+    fun dispatchSmsViaSim(phone: String, message: String): Boolean {
+        return runCatching {
+            val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(android.telephony.SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                android.telephony.SmsManager.getDefault()
+            } ?: return@runCatching false
+            val parts = manager.divideMessage(message)
+            if (parts.size > 1) {
+                manager.sendMultipartTextMessage(phone, null, parts, null, null)
+            } else {
+                manager.sendTextMessage(phone, null, message, null, null)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun refreshAll() {
@@ -577,7 +613,22 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     val rJob = async { runCatching { api.listRevokedEmployees() }.onSuccess { revokedEmployees = it } }
                     val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
                     val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
-                    awaitAll(dJob, eJob, gJob, aJob, pJob, rJob, lJob, iJob)
+                    val sJob = async {
+                        hasSmsPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+                        if (smsRelayEnabled && hasSmsPermission) {
+                            runCatching { api.claimSmsQueue() }.onSuccess { items ->
+                                for (item in items) {
+                                    val sentOk = dispatchSmsViaSim(item.phone, item.message)
+                                    runCatching { api.ackSmsQueueItem(item.id, SmsQueueAckRequest(success = sentOk)) }
+                                    if (sentOk) {
+                                        smsSentCount += 1
+                                        smsPrefs.edit().putInt("sent_count", smsSentCount).apply()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    awaitAll(dJob, eJob, gJob, aJob, pJob, rJob, lJob, iJob, sJob)
                 }
             } finally {
                 isRefreshing = false
@@ -601,6 +652,29 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             TopAppBar(
                 title = { Text(if (tab == 0) "Admin" else "KarmDrishti Admin") },
                 actions = {
+                    IconButton(onClick = {
+                        if (!hasSmsPermission) {
+                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                        } else {
+                            smsRelayEnabled = !smsRelayEnabled
+                            smsPrefs.edit().putBoolean("enabled", smsRelayEnabled).apply()
+                            android.widget.Toast.makeText(
+                                context,
+                                if (smsRelayEnabled) "SIM SMS Relay ON ($smsSentCount sent)" else "SIM SMS Relay OFF",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }) {
+                        Icon(
+                            Icons.Default.Sms,
+                            contentDescription = "SIM SMS Relay",
+                            tint = when {
+                                !hasSmsPermission -> Color(0xFFD97706)
+                                smsRelayEnabled -> Color(0xFF0F766E)
+                                else -> Color(0xFF94A3B8)
+                            }
+                        )
+                    }
                     IconButton(onClick = { showChangePasswordDialog = true }) {
                         Icon(Icons.Default.LockReset, contentDescription = "Change Password")
                     }

@@ -49,6 +49,7 @@ class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=20)
     phone: Optional[str] = Field(default=None, max_length=32)
     firebase_phone_id_token: Optional[str] = None
+    phone_verification_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)
@@ -62,6 +63,33 @@ class GoogleAuthRequest(BaseModel):
 
 class EmailOtpRequest(BaseModel):
     email: EmailStr
+
+
+class PhoneOtpRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+
+
+class PhoneOtpVerifyRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class PhoneOtpVerifyResponse(BaseModel):
+    status: str
+    phone: str
+    phone_verification_token: str
+    expires_in_seconds: int
+
+
+class SmsQueueItemResponse(BaseModel):
+    id: str
+    phone: str
+    message: str
+    created_at: datetime
+
+
+class SmsQueueAckRequest(BaseModel):
+    success: bool = True
 
 
 class ChangePasswordRequest(BaseModel):
@@ -85,6 +113,7 @@ class EmailOtpVerifyRequest(BaseModel):
     full_name: Optional[str] = Field(default=None, max_length=160)
     phone: Optional[str] = Field(default=None, max_length=32)
     firebase_phone_id_token: Optional[str] = None
+    phone_verification_token: Optional[str] = None
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)

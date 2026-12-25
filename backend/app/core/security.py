@@ -84,3 +84,34 @@ def decode_access_token(token: str) -> Dict[str, Any]:
     if payload.get("type") != "access":
         raise jwt.InvalidTokenError("Invalid token type")
     return payload
+
+
+def create_phone_verification_token(phone: str, ttl_minutes: int = 30) -> tuple[str, int]:
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(minutes=ttl_minutes)
+    payload: Dict[str, Any] = {
+        "sub": phone,
+        "type": "phone_verified",
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+        "jti": secrets.token_hex(12),
+    }
+    token = jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+    return token, ttl_minutes * 60
+
+
+def decode_phone_verification_token(token: str) -> str:
+    settings = get_settings()
+    payload = jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub", "type"]},
+    )
+    if payload.get("type") != "phone_verified":
+        raise jwt.InvalidTokenError("Invalid phone verification token")
+    phone = str(payload.get("sub") or "").strip()
+    if sum(c.isdigit() for c in phone) < 10:
+        raise jwt.InvalidTokenError("Invalid phone number in token")
+    return phone

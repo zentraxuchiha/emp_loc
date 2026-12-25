@@ -20,6 +20,8 @@ from app.core.database import get_db
 from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
+    create_phone_verification_token,
+    decode_phone_verification_token,
     generate_opaque_token,
     hash_password,
     hash_token,
@@ -37,6 +39,7 @@ from app.models.entities import (
     Organization,
     RefreshToken,
     Shift,
+    SmsOtpQueueItem,
     User,
     UserRole,
     new_id,
@@ -49,6 +52,9 @@ from app.schemas.api import (
     ForgotPasswordVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
+    PhoneOtpRequest,
+    PhoneOtpVerifyRequest,
+    PhoneOtpVerifyResponse,
     RefreshRequest,
     RegisterInviteRequest,
     TokenResponse,
@@ -477,10 +483,21 @@ async def google_sign_in(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
-        if payload.firebase_phone_id_token:
+        if payload.phone_verification_token:
+            try:
+                clean_phone = decode_phone_verification_token(payload.phone_verification_token)
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Mobile verification expired or invalid. Please verify your mobile number via SMS again.",
+                )
+        elif payload.firebase_phone_id_token:
             clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
         else:
-            clean_phone = (payload.phone or "").strip()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please verify your mobile number via SMS before signing in.",
+            )
         if sum(c.isdigit() for c in clean_phone) < 10:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -699,8 +716,122 @@ def _send_otp_email(to_email: str, code: str) -> None:
         )
 
 
+def _normalize_in_phone(raw_phone: str) -> str:
+    digits = "".join(c for c in raw_phone if c.isdigit())
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    if 10 <= len(digits) <= 15:
+        return f"+{digits}"
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Please enter a valid 10-digit mobile number.",
+    )
+
+
+@router.post("/phone-otp/request")
+def request_phone_otp(
+    payload: PhoneOtpRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    phone = _normalize_in_phone(payload.phone)
+    client_ip = get_client_ip(request) or "unknown"
+    ip_ok, ip_retry = rate_limiter.check(f"smsip:{client_ip}", 5, 300)
+    if not ip_ok:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many SMS verification requests. Try again in {ip_retry}s.",
+        )
+    phone_ok, phone_retry = rate_limiter.check(f"smsphone:{phone}", 3, 600)
+    if not phone_ok:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many codes sent to this number. Try again in {phone_retry}s.",
+        )
+
+    now = datetime.now(timezone.utc)
+    # Remove expired rows so short-lived OTP messages never linger in the DB.
+    db.execute(delete(SmsOtpQueueItem).where(SmsOtpQueueItem.expires_at < now))
+    # Supersede older unverified codes for the same phone number.
+    db.execute(
+        delete(SmsOtpQueueItem).where(
+            SmsOtpQueueItem.phone == phone,
+            SmsOtpQueueItem.status.in_(["pending", "claimed", "sent", "failed"]),
+        )
+    )
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    item = SmsOtpQueueItem(
+        phone=phone,
+        message=f"Your KarmDrishti verification code is {code}. Valid for 10 minutes. Do not share this code.",
+        otp_hash=hash_token(f"sms:{phone}:{code}"),
+        attempts=0,
+        status="pending",
+        expires_at=now + timedelta(seconds=_OTP_TTL_SECONDS),
+    )
+    db.add(item)
+    db.commit()
+    return {"status": "queued", "phone": phone, "expires_in_seconds": _OTP_TTL_SECONDS}
+
+
+@router.post("/phone-otp/verify", response_model=PhoneOtpVerifyResponse)
+def verify_phone_otp(
+    payload: PhoneOtpVerifyRequest,
+    db: Session = Depends(get_db),
+):
+    phone = _normalize_in_phone(payload.phone)
+    now = datetime.now(timezone.utc)
+    item = db.scalar(
+        select(SmsOtpQueueItem)
+        .where(
+            SmsOtpQueueItem.phone == phone,
+            SmsOtpQueueItem.status.in_(["pending", "claimed", "sent"]),
+        )
+        .order_by(SmsOtpQueueItem.created_at.desc())
+    )
+    if not item:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code expired or not found. Request a new code.")
+    exp = item.expires_at if item.expires_at.tzinfo else item.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        item.message = ""
+        db.delete(item)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code expired. Request a new code.")
+    if item.attempts >= _OTP_MAX_ATTEMPTS:
+        item.message = ""
+        db.delete(item)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many wrong attempts. Request a new code.")
+
+    if not hmac.compare_digest(item.otp_hash, hash_token(f"sms:{phone}:{payload.otp}")):
+        item.attempts += 1
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid verification code.")
+
+    # Clear message text immediately and mark verified.
+    item.message = ""
+    item.status = "verified"
+    db.commit()
+    token, ttl_secs = create_phone_verification_token(phone, ttl_minutes=30)
+    return PhoneOtpVerifyResponse(
+        status="verified",
+        phone=phone,
+        phone_verification_token=token,
+        expires_in_seconds=ttl_secs,
+    )
+
+
 @router.post("/email-otp/request")
-def request_email_otp(payload: EmailOtpRequest, db: Session = Depends(get_db)):
+def request_email_otp(payload: EmailOtpRequest, request: Request, db: Session = Depends(get_db)):
+    client_ip = get_client_ip(request) or "unknown"
+    allowed, retry_after = rate_limiter.check(f"emailotp:{client_ip}", 5, 300)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many email code requests. Try again in {retry_after}s.",
+        )
     email = payload.email.lower().strip()
     existing = db.scalar(select(User).where(User.email == email))
     if existing and existing.role == UserRole.ADMIN.value:
@@ -776,10 +907,21 @@ async def verify_email_otp(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
-        if payload.firebase_phone_id_token:
+        if payload.phone_verification_token:
+            try:
+                clean_phone = decode_phone_verification_token(payload.phone_verification_token)
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Mobile verification expired or invalid. Please verify your mobile number via SMS again.",
+                )
+        elif payload.firebase_phone_id_token:
             clean_phone = await _verify_firebase_phone_token(payload.firebase_phone_id_token)
         else:
-            clean_phone = (payload.phone or "").strip()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please verify your mobile number via SMS before signing in.",
+            )
         if sum(c.isdigit() for c in clean_phone) < 10:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
