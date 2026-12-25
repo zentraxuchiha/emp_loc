@@ -45,6 +45,14 @@ class Settings(BaseSettings):
     google_play_integrity_expected_cert_sha256: str = ""
     google_web_client_id: str = "920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com"
 
+    # Optional SMTP settings for Employee Email OTP sign-in (e.g. Gmail App Password)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_pass: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
     @field_validator("jwt_secret_key", mode="before")
     @classmethod
     def ensure_secret_in_dev(cls, v: str) -> str:

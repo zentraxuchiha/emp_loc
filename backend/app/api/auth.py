@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import hmac
+import secrets
+import smtplib
+from email.message import EmailMessage
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -28,6 +32,8 @@ from app.models.entities import (
     new_id,
 )
 from app.schemas.api import (
+    EmailOtpRequest,
+    EmailOtpVerifyRequest,
     GoogleAuthRequest,
     LoginRequest,
     RefreshRequest,
@@ -345,6 +351,174 @@ async def google_sign_in(
         org_id=user.org_id,
         actor_user_id=user.id,
         action="auth.google_sign_in",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": email, "device_id": device_id},
+    )
+    db.commit()
+    return tokens
+
+
+# ---------- Email OTP Self Sign-In (Employee Only) ----------
+# Stored in-process as salted SHA-256 hashes (10-min expiry, max 5 verify attempts).
+_OTP_STORE: dict[str, dict] = {}
+_OTP_TTL_SECONDS = 600
+_OTP_MAX_ATTEMPTS = 5
+
+
+def _send_otp_email(to_email: str, code: str) -> None:
+    settings = get_settings()
+    if not settings.smtp_host or not settings.smtp_user or not settings.smtp_pass:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email OTP is not configured on the server yet. Set SMTP_HOST, SMTP_USER, and SMTP_PASS in Render.",
+        )
+    sender = settings.smtp_from or settings.smtp_user
+    msg = EmailMessage()
+    msg["Subject"] = f"Your KarmDrishti verification code: {code}"
+    msg["From"] = f"KarmDrishti <{sender}>"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Your 6-digit KarmDrishti sign-in code is: {code}\n\n"
+        f"This code expires in 10 minutes. If you did not request it, ignore this email."
+    )
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
+            if settings.smtp_use_tls:
+                server.starttls()
+            server.login(settings.smtp_user, settings.smtp_pass)
+            server.send_message(msg)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not send OTP email: {type(exc).__name__}",
+        )
+
+
+@router.post("/email-otp/request")
+def request_email_otp(payload: EmailOtpRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower().strip()
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing and existing.role == UserRole.ADMIN.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin accounts must sign in with email and password only",
+        )
+    if existing and not existing.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+
+    now = datetime.now(timezone.utc)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    _send_otp_email(email, code)
+    _OTP_STORE[email] = {
+        "hash": hash_token(f"{email}:{code}"),
+        "expires_at": now + timedelta(seconds=_OTP_TTL_SECONDS),
+        "attempts": 0,
+    }
+    return {"status": "sent", "expires_in_seconds": _OTP_TTL_SECONDS}
+
+
+@router.post("/email-otp/verify", response_model=TokenResponse)
+def verify_email_otp(
+    payload: EmailOtpVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.lower().strip()
+    entry = _OTP_STORE.get(email)
+    now = datetime.now(timezone.utc)
+    if not entry or entry["expires_at"] < now:
+        _OTP_STORE.pop(email, None)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code expired or not found")
+
+    if entry["attempts"] >= _OTP_MAX_ATTEMPTS:
+        _OTP_STORE.pop(email, None)
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many invalid attempts. Request a new code.")
+
+    expected_hash = entry["hash"]
+    candidate_hash = hash_token(f"{email}:{payload.otp}")
+    if not hmac.compare_digest(expected_hash, candidate_hash):
+        entry["attempts"] += 1
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid verification code")
+
+    _OTP_STORE.pop(email, None)
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user:
+        if user.role == UserRole.ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin accounts must sign in with email and password only",
+            )
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+    else:
+        if not payload.consent_accepted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please accept shift-based location tracking consent first",
+            )
+        org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
+        if not org:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Organization not initialized")
+
+        display_name = (payload.full_name or email.split("@")[0]).strip()[:160]
+        user = User(
+            org_id=org.id,
+            email=email,
+            full_name=display_name,
+            role=UserRole.EMPLOYEE.value,
+            password_hash=hash_password(generate_opaque_token(24)),
+            is_active=True,
+            consent_accepted_at=now,
+            consent_version=payload.consent_version,
+        )
+        db.add(user)
+        db.flush()
+
+    device_id = None
+    if payload.device_fingerprint:
+        device = db.scalar(
+            select(Device).where(
+                Device.org_id == user.org_id,
+                Device.device_fingerprint == payload.device_fingerprint,
+            )
+        )
+        if device:
+            if device.user_id != user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Device is already registered to another employee",
+                )
+            if device.is_revoked:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
+            device.last_seen_at = now
+            device_id = device.id
+        else:
+            device = Device(
+                org_id=user.org_id,
+                user_id=user.id,
+                device_fingerprint=payload.device_fingerprint,
+                manufacturer=payload.manufacturer or "Unknown",
+                model=payload.model or "Unknown",
+                android_version=payload.android_version or "Unknown",
+                sdk_int=payload.sdk_int,
+                app_version=payload.app_version,
+                has_play_services=payload.has_play_services,
+                last_seen_at=now,
+            )
+            db.add(device)
+            db.flush()
+            device_id = device.id
+
+    user.last_login_at = now
+    tokens = _issue_session_tokens(db, user, device_id=device_id)
+    record_audit_log(
+        db,
+        org_id=user.org_id,
+        actor_user_id=user.id,
+        action="auth.email_otp_sign_in",
         target_type="user",
         target_id=user.id,
         ip_address=get_client_ip(request),

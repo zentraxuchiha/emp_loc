@@ -26,6 +26,12 @@ interface WorkforceApi {
     @POST("api/v1/auth/google")
     suspend fun googleSignIn(@Body body: GoogleAuthRequest): TokenResponse
 
+    @POST("api/v1/auth/email-otp/request")
+    suspend fun requestEmailOtp(@Body body: EmailOtpRequest): EmailOtpResponse
+
+    @POST("api/v1/auth/email-otp/verify")
+    suspend fun verifyEmailOtp(@Body body: EmailOtpVerifyRequest): TokenResponse
+
     @POST("api/v1/auth/refresh")
     suspend fun refresh(@Body body: RefreshRequest): TokenResponse
 
@@ -143,6 +149,8 @@ interface WorkforceApi {
                     val isPublicAuth = path.endsWith("/auth/login") ||
                         path.endsWith("/auth/register-invite") ||
                         path.endsWith("/auth/google") ||
+                        path.endsWith("/auth/email-otp/request") ||
+                        path.endsWith("/auth/email-otp/verify") ||
                         path.endsWith("/auth/refresh")
                     val token = tokenStore.accessToken
                     val builder = original.newBuilder()
@@ -156,6 +164,8 @@ interface WorkforceApi {
                     if (path.endsWith("/auth/login") ||
                         path.endsWith("/auth/register-invite") ||
                         path.endsWith("/auth/google") ||
+                        path.endsWith("/auth/email-otp/request") ||
+                        path.endsWith("/auth/email-otp/verify") ||
                         path.endsWith("/auth/refresh")
                     ) {
                         return@authenticator null

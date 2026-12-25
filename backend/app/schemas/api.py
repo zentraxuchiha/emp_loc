@@ -58,6 +58,25 @@ class GoogleAuthRequest(BaseModel):
     has_play_services: bool = True
 
 
+class EmailOtpRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    full_name: Optional[str] = Field(default=None, max_length=160)
+    consent_accepted: bool = True
+    consent_version: str = Field(default="1.0", max_length=32)
+    device_fingerprint: Optional[str] = Field(default=None, max_length=128)
+    manufacturer: Optional[str] = Field(default=None, max_length=80)
+    model: Optional[str] = Field(default=None, max_length=120)
+    android_version: Optional[str] = Field(default=None, max_length=32)
+    sdk_int: Optional[int] = Field(default=None, ge=21, le=50)
+    app_version: Optional[str] = Field(default=None, max_length=32)
+    has_play_services: bool = True
+
+
 class UserSummary(ORMModel):
     id: str
     org_id: str

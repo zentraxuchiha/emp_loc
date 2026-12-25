@@ -15,6 +15,9 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +28,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -40,7 +47,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -48,6 +57,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,9 +73,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +94,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
 import com.workforceguardian.core.network.DeviceRegisterRequest
+import com.workforceguardian.core.network.EmailOtpRequest
+import com.workforceguardian.core.network.EmailOtpVerifyRequest
 import com.workforceguardian.core.network.GoogleAuthRequest
 import com.workforceguardian.core.network.LocationPingResponse
 import com.workforceguardian.core.network.LoginRequest
@@ -132,195 +151,425 @@ private fun EmployeeAppRoot(tokenStore: TokenStore) {
     }
 }
 
+@Composable
+private fun GoogleGLogo(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(22.dp)) {
+        val strokeWidth = size.minDimension * 0.21f
+        val inset = strokeWidth / 2f
+        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        val topLeft = Offset(inset, inset)
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+
+        // Red (top-left arc)
+        drawArc(color = Color(0xFFEA4335), startAngle = 212f, sweepAngle = 112f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+        // Yellow (left arc)
+        drawArc(color = Color(0xFFFBBC05), startAngle = 135f, sweepAngle = 80f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+        // Green (bottom arc)
+        drawArc(color = Color(0xFF34A853), startAngle = 42f, sweepAngle = 98f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+        // Blue (right arc)
+        drawArc(color = Color(0xFF4285F4), startAngle = -8f, sweepAngle = 55f, useCenter = false, topLeft = topLeft, size = arcSize, style = stroke)
+        // Blue horizontal crossbar
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(size.width * 0.50f, size.height * 0.50f),
+            end = Offset(size.width * 0.96f, size.height * 0.50f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Butt
+        )
+    }
+}
+
+private fun extractFriendlyHttpError(err: Throwable, fallback: String): String {
+    return if (err is HttpException) {
+        val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+        val detail = runCatching {
+            val raw = JSONObject(body ?: "").opt("detail")
+            if (raw is String) raw else null
+        }.getOrNull()
+        if (!detail.isNullOrBlank()) detail else "$fallback (HTTP ${err.code()})"
+    } else {
+        err.message ?: fallback
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var isRegisterMode by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf(tokenStore.baseUrl) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var inviteToken by remember { mutableStateOf("") }
+
     var consentChecked by remember { mutableStateOf(false) }
+    var isGoogleLoading by remember { mutableStateOf(false) }
+    var showEmailOtp by remember { mutableStateOf(false) }
+    var otpEmail by remember { mutableStateOf("") }
+    var otpFullName by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+    var isOtpLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("KarmDrishti — Employee") }) }
+        containerColor = Color(0xFFF8FAFC)
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(20.dp)
+                .padding(horizontal = 24.dp, vertical = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
+            Spacer(Modifier.height(12.dp))
+            Image(
+                painter = painterResource(id = com.workforceguardian.core.R.drawable.ic_karmdrishti_logo),
+                contentDescription = "KarmDrishti Logo",
+                modifier = Modifier.size(72.dp)
+            )
+            Spacer(Modifier.height(12.dp))
             Text(
-                if (isRegisterMode) "Activate Invitation" else "Employee Sign In",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                "KarmDrishti",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0F172A)
             )
-            if (isRegisterMode) {
-                OutlinedTextField(
-                    value = inviteToken,
-                    onValueChange = { inviteToken = it },
-                    label = { Text("Admin Invitation Token") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-            } else {
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Work Email") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-            }
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+            Text(
+                "Sign in to start your shift",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF64748B)
             )
-            if (isRegisterMode) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
-                    Text(
-                        "I understand location is tracked ONLY during my active authorized shift with a visible notification. History is auto-deleted after 30 days.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-            statusMessage?.let {
-                Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
-            }
-            Button(
+
+            Spacer(Modifier.height(24.dp))
+
+            // Primary Auth Card: Consent above authentic Google Sign-In button
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    scope.launch {
-                        runCatching {
-                            val api = WorkforceApi.create(tokenStore)
-                            val diag = DeviceDiagnosticsHelper.collect(context)
-                            val fp = tokenStore.getOrCreateDeviceFingerprint()
-                            val rawInvite = inviteToken.trim()
-                            val cleanToken = if (rawInvite.contains("/join/")) {
-                                rawInvite.substringAfter("/join/").substringBefore("?").substringBefore("/").trim()
-                            } else {
-                                rawInvite
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                shadowElevation = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Consent placed prominently ABOVE Google Sign-In
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFF8FAFC),
+                        border = BorderStroke(1.dp, if (consentChecked) Color(0xFF16A34A) else Color(0xFFE2E8F0))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = consentChecked,
+                                onCheckedChange = {
+                                    consentChecked = it
+                                    if (it) statusMessage = null
+                                }
+                            )
+                            Text(
+                                "I consent to shift-based location tracking with a visible notification while on duty.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF334155)
+                            )
+                        }
+                    }
+
+                    // Authentic Google Sign-In button (Primary Focus)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFDADCE0)),
+                        shadowElevation = 1.dp,
+                        onClick = {
+                            if (isGoogleLoading || isOtpLoading) return@Surface
+                            if (!consentChecked) {
+                                statusMessage = "Please accept the tracking consent checkbox above first."
+                                return@Surface
                             }
-                            val tokens = if (isRegisterMode) {
-                                api.registerWithInvite(
-                                    RegisterInviteRequest(
-                                        inviteToken = cleanToken,
-                                        password = password,
-                                        consentAccepted = consentChecked,
-                                        deviceFingerprint = fp,
-                                        manufacturer = diag.manufacturer,
-                                        model = diag.model,
-                                        androidVersion = diag.androidVersion,
-                                        sdkInt = diag.sdkInt
+                            scope.launch {
+                                isGoogleLoading = true
+                                statusMessage = null
+                                infoMessage = null
+                                runCatching {
+                                    val cm = CredentialManager.create(context)
+                                    val googleIdOption = GetGoogleIdOption.Builder()
+                                        .setServerClientId("920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com")
+                                        .setFilterByAuthorizedAccounts(false)
+                                        .setAutoSelectEnabled(false)
+                                        .build()
+                                    val request = GetCredentialRequest.Builder()
+                                        .addCredentialOption(googleIdOption)
+                                        .build()
+                                    val result = cm.getCredential(context, request)
+                                    val googleCred = GoogleIdTokenCredential.createFrom(result.credential.data)
+                                    val api = WorkforceApi.create(tokenStore)
+                                    val diag = DeviceDiagnosticsHelper.collect(context)
+                                    val fp = tokenStore.getOrCreateDeviceFingerprint()
+                                    val tokens = api.googleSignIn(
+                                        GoogleAuthRequest(
+                                            idToken = googleCred.idToken,
+                                            consentAccepted = true,
+                                            deviceFingerprint = fp,
+                                            manufacturer = diag.manufacturer,
+                                            model = diag.model,
+                                            androidVersion = diag.androidVersion,
+                                            sdkInt = diag.sdkInt
+                                        )
                                     )
-                                )
-                            } else {
-                                api.login(LoginRequest(email.trim(), password, fp))
+                                    tokenStore.saveSession(tokens)
+                                    tokenStore.consentAccepted = true
+                                }.onSuccess {
+                                    onAuthenticated()
+                                }.onFailure { err ->
+                                    statusMessage = extractFriendlyHttpError(err, "Google Sign-In failed")
+                                }
+                                isGoogleLoading = false
                             }
-                            tokenStore.saveSession(tokens)
-                            tokenStore.consentAccepted = tokens.user.consentAcceptedAt != null || consentChecked
-                            if (tokenStore.deviceId.isNullOrBlank()) {
-                                val dev = api.registerDevice(
-                                    DeviceRegisterRequest(
-                                        deviceFingerprint = fp,
-                                        deviceName = "${diag.manufacturer} ${diag.model}",
-                                        manufacturer = diag.manufacturer,
-                                        model = diag.model,
-                                        androidVersion = diag.androidVersion,
-                                        sdkInt = diag.sdkInt,
-                                        isRootedReported = diag.isRootedIndicator
-                                    )
-                                )
-                                tokenStore.deviceId = dev.id
-                            }
-                        }.onSuccess {
-                            onAuthenticated()
-                        }.onFailure { err ->
-                            statusMessage = if (err is HttpException) {
-                                val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
-                                val detail = runCatching { JSONObject(body ?: "").optString("detail") }.getOrNull()
-                                if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isGoogleLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Signing in...", fontWeight = FontWeight.Medium, color = Color(0xFF1F1F1F))
                             } else {
-                                err.message ?: "Authentication failed"
+                                GoogleGLogo()
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "Continue with Google",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF1F1F1F)
+                                )
                             }
                         }
                     }
-                }
-            ) {
-                Text(if (isRegisterMode) "Accept Consent & Register" else "Sign In")
-            }
-            TextButton(onClick = { isRegisterMode = !isRegisterMode; statusMessage = null }) {
-                Text(if (isRegisterMode) "Already registered? Sign in" else "Have an admin invite token? Register")
-            }
-            if (!isRegisterMode) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = consentChecked, onCheckedChange = { consentChecked = it })
-                    Text(
-                        "I consent to shift-based location tracking with a visible notification (for new Google Sign-In accounts).",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        scope.launch {
-                            statusMessage = null
-                            runCatching {
-                                val cm = CredentialManager.create(context)
-                                val googleIdOption = GetGoogleIdOption.Builder()
-                                    .setServerClientId("920409993184-jlq10uqk12svtablgo827ugiutdefq60.apps.googleusercontent.com")
-                                    .setFilterByAuthorizedAccounts(false)
-                                    .setAutoSelectEnabled(false)
-                                    .build()
-                                val request = GetCredentialRequest.Builder()
-                                    .addCredentialOption(googleIdOption)
-                                    .build()
-                                val result = cm.getCredential(context, request)
-                                val googleCred = GoogleIdTokenCredential.createFrom(result.credential.data)
-                                val api = WorkforceApi.create(tokenStore)
-                                val diag = DeviceDiagnosticsHelper.collect(context)
-                                val fp = tokenStore.getOrCreateDeviceFingerprint()
-                                val tokens = api.googleSignIn(
-                                    GoogleAuthRequest(
-                                        idToken = googleCred.idToken,
-                                        consentAccepted = consentChecked,
-                                        deviceFingerprint = fp,
-                                        manufacturer = diag.manufacturer,
-                                        model = diag.model,
-                                        androidVersion = diag.androidVersion,
-                                        sdkInt = diag.sdkInt
-                                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE2E8F0))
+                        Text(
+                            "OR",
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF94A3B8)
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE2E8F0))
+                    }
+
+                    // Secondary Focus: Different Email + OTP verification (zero admin involvement)
+                    if (!showEmailOtp) {
+                        OutlinedButton(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            onClick = {
+                                showEmailOtp = true
+                                statusMessage = null
+                                infoMessage = null
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Email,
+                                contentDescription = null,
+                                tint = Color(0xFF475569),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Sign in with different email (OTP)",
+                                color = Color(0xFF334155),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Verify email with a 6-digit code",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0F172A)
+                            )
+                            OutlinedTextField(
+                                value = otpEmail,
+                                onValueChange = { otpEmail = it; statusMessage = null },
+                                label = { Text("Email address") },
+                                enabled = !otpSent && !isOtpLoading,
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (!otpSent) {
+                                OutlinedTextField(
+                                    value = otpFullName,
+                                    onValueChange = { otpFullName = it },
+                                    label = { Text("Full Name (for new account)") },
+                                    enabled = !isOtpLoading,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                tokenStore.saveSession(tokens)
-                                tokenStore.consentAccepted = tokens.user.consentAcceptedAt != null || consentChecked
-                            }.onSuccess {
-                                onAuthenticated()
-                            }.onFailure { err ->
-                                statusMessage = if (err is HttpException) {
-                                    val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
-                                    val detail = runCatching { JSONObject(body ?: "").optString("detail") }.getOrNull()
-                                    if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
-                                } else {
-                                    err.message ?: "Google Sign-In failed"
+                                Button(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !isOtpLoading && otpEmail.contains("@"),
+                                    onClick = {
+                                        if (!consentChecked) {
+                                            statusMessage = "Please accept the tracking consent checkbox above first."
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            isOtpLoading = true
+                                            statusMessage = null
+                                            infoMessage = null
+                                            runCatching {
+                                                WorkforceApi.create(tokenStore).requestEmailOtp(
+                                                    EmailOtpRequest(email = otpEmail.trim())
+                                                )
+                                            }.onSuccess {
+                                                otpSent = true
+                                                infoMessage = "6-digit verification code sent to ${otpEmail.trim()}."
+                                            }.onFailure { err ->
+                                                statusMessage = extractFriendlyHttpError(err, "Could not send code")
+                                            }
+                                            isOtpLoading = false
+                                        }
+                                    }
+                                ) {
+                                    Text(if (isOtpLoading) "Sending code..." else "Send Verification Code")
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = otpCode,
+                                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) otpCode = it },
+                                    label = { Text("6-digit OTP code") },
+                                    enabled = !isOtpLoading,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !isOtpLoading && otpCode.length == 6,
+                                    onClick = {
+                                        if (!consentChecked) {
+                                            statusMessage = "Please accept the tracking consent checkbox above first."
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            isOtpLoading = true
+                                            statusMessage = null
+                                            infoMessage = null
+                                            runCatching {
+                                                val api = WorkforceApi.create(tokenStore)
+                                                val diag = DeviceDiagnosticsHelper.collect(context)
+                                                val fp = tokenStore.getOrCreateDeviceFingerprint()
+                                                val tokens = api.verifyEmailOtp(
+                                                    EmailOtpVerifyRequest(
+                                                        email = otpEmail.trim(),
+                                                        otp = otpCode.trim(),
+                                                        fullName = otpFullName.trim().ifBlank { null },
+                                                        consentAccepted = true,
+                                                        deviceFingerprint = fp,
+                                                        manufacturer = diag.manufacturer,
+                                                        model = diag.model,
+                                                        androidVersion = diag.androidVersion,
+                                                        sdkInt = diag.sdkInt
+                                                    )
+                                                )
+                                                tokenStore.saveSession(tokens)
+                                                tokenStore.consentAccepted = true
+                                            }.onSuccess {
+                                                onAuthenticated()
+                                            }.onFailure { err ->
+                                                statusMessage = extractFriendlyHttpError(err, "OTP verification failed")
+                                            }
+                                            isOtpLoading = false
+                                        }
+                                    }
+                                ) {
+                                    Text(if (isOtpLoading) "Verifying..." else "Verify & Sign In")
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    TextButton(
+                                        enabled = !isOtpLoading,
+                                        onClick = {
+                                            otpSent = false
+                                            otpCode = ""
+                                            infoMessage = null
+                                            statusMessage = null
+                                        }
+                                    ) { Text("Change email") }
+                                    TextButton(
+                                        enabled = !isOtpLoading,
+                                        onClick = {
+                                            scope.launch {
+                                                isOtpLoading = true
+                                                statusMessage = null
+                                                runCatching {
+                                                    WorkforceApi.create(tokenStore).requestEmailOtp(
+                                                        EmailOtpRequest(email = otpEmail.trim())
+                                                    )
+                                                }.onSuccess {
+                                                    infoMessage = "New code sent to ${otpEmail.trim()}."
+                                                }.onFailure { err ->
+                                                    statusMessage = extractFriendlyHttpError(err, "Resend failed")
+                                                }
+                                                isOtpLoading = false
+                                            }
+                                        }
+                                    ) { Text("Resend code") }
                                 }
                             }
                         }
                     }
-                ) {
-                    Text("Continue with Google (Verified Gmail)")
+
+                    infoMessage?.let {
+                        Text(
+                            it,
+                            color = StatusLiveGreen,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    statusMessage?.let {
+                        Text(
+                            it,
+                            color = StatusRiskRed,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
+
+            Spacer(Modifier.height(20.dp))
+            DeveloperCreditFooter()
         }
     }
 }

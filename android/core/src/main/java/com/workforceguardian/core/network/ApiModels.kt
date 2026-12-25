@@ -288,3 +288,27 @@ data class EmployeeUpdateRequest(
     val department: String? = null,
     @SerializedName("is_active") val isActive: Boolean? = null
 )
+
+data class EmailOtpRequest(
+    val email: String
+)
+
+data class EmailOtpResponse(
+    val status: String,
+    @SerializedName("expires_in_seconds") val expiresInSeconds: Int = 600
+)
+
+data class EmailOtpVerifyRequest(
+    val email: String,
+    val otp: String,
+    @SerializedName("full_name") val fullName: String? = null,
+    @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
+    @SerializedName("consent_version") val consentVersion: String = "1.0",
+    @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,
+    val manufacturer: String? = null,
+    val model: String? = null,
+    @SerializedName("android_version") val androidVersion: String? = null,
+    @SerializedName("sdk_int") val sdkInt: Int? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("has_play_services") val hasPlayServices: Boolean = true
+)
