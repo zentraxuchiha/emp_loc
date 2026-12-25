@@ -382,6 +382,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var employees by remember { mutableStateOf<List<LiveEmployeeSnapshot>>(emptyList()) }
     var geofences by remember { mutableStateOf<List<GeofenceResponse>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<AlertResponse>>(emptyList()) }
+    var pendingEmployees by remember { mutableStateOf<List<com.workforceguardian.core.network.UserSummary>>(emptyList()) }
+    var confirmAction by remember { mutableStateOf<Pair<com.workforceguardian.core.network.UserSummary, Boolean>?>(null) }
     var auditLogs by remember { mutableStateOf<List<AuditLogResponse>>(emptyList()) }
     var integrityEvents by remember { mutableStateOf<List<IntegrityEventResponse>>(emptyList()) }
     var showRiskDialog by remember { mutableStateOf(false) }
@@ -439,9 +441,10 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             notifyNewOpenAlerts(context, it)
                         }
                     }
+                    val pJob = async { runCatching { api.listPendingEmployees() }.onSuccess { pendingEmployees = it } }
                     val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
                     val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
-                    awaitAll(dJob, eJob, gJob, aJob, lJob, iJob)
+                    awaitAll(dJob, eJob, gJob, aJob, pJob, lJob, iJob)
                 }
             } finally {
                 isRefreshing = false
@@ -489,6 +492,42 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Workforce Overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                if (pendingEmployees.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFFFFBEB)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber)
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Pending Employee Approvals (${pendingEmployees.size})",
+                                fontWeight = FontWeight.Bold,
+                                color = androidx.compose.ui.graphics.Color(0xFF92400E)
+                            )
+                            pendingEmployees.forEach { req ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(req.fullName, fontWeight = FontWeight.SemiBold)
+                                        Text(req.email, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF475569))
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        TextButton(onClick = { confirmAction = req to false }) {
+                                            Text("Reject", color = StatusRiskRed)
+                                        }
+                                        Button(
+                                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                                            onClick = { confirmAction = req to true }
+                                        ) { Text("Accept") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 stats?.let { s ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard("Total", s.totalEmployees.toString(), Modifier.weight(1f)) { tab = 2 }
@@ -642,6 +681,44 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (pendingEmployees.isNotEmpty()) {
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFFFFBEB)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber)
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Pending Approvals (${pendingEmployees.size})",
+                                            fontWeight = FontWeight.Bold,
+                                            color = androidx.compose.ui.graphics.Color(0xFF92400E)
+                                        )
+                                        pendingEmployees.forEach { req ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(req.fullName, fontWeight = FontWeight.SemiBold)
+                                                    Text(req.email, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    TextButton(onClick = { confirmAction = req to false }) {
+                                                        Text("Reject", color = StatusRiskRed)
+                                                    }
+                                                    Button(
+                                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                                                        onClick = { confirmAction = req to true }
+                                                    ) { Text("Accept") }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         items(filtered) { emp ->
                             val badgeColor = when (emp.trackingStatus) {
                                 "tracking" -> StatusLiveGreen
@@ -748,6 +825,54 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
             }
         }
+    }
+
+    confirmAction?.let { (applicant, isApprove) ->
+        AlertDialog(
+            onDismissRequest = { confirmAction = null },
+            title = { Text(if (isApprove) "Confirm Accept Employee" else "Confirm Reject Employee") },
+            text = {
+                Text(
+                    if (isApprove) {
+                        "Are you sure you want to APPROVE ${applicant.fullName} (${applicant.email}) and grant access to KarmDrishti?"
+                    } else {
+                        "Are you sure you want to REJECT ${applicant.fullName} (${applicant.email})? They will be blocked from signing in."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = if (isApprove) StatusLiveGreen else StatusRiskRed
+                    ),
+                    onClick = {
+                        confirmAction = null
+                        scope.launch {
+                            runCatching {
+                                if (isApprove) {
+                                    api.approveEmployee(applicant.id)
+                                } else {
+                                    api.rejectEmployee(applicant.id)
+                                }
+                            }.onSuccess {
+                                Toast.makeText(
+                                    context,
+                                    if (isApprove) "${applicant.fullName} approved" else "${applicant.fullName} rejected",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                pendingEmployees = pendingEmployees.filterNot { it.id == applicant.id }
+                                refreshAll()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Action failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) { Text(if (isApprove) "Confirm Accept" else "Confirm Reject") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showRiskDialog) {

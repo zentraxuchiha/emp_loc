@@ -113,6 +113,15 @@ interface WorkforceApi {
     @GET("api/v1/admin/employees")
     suspend fun listEmployees(): List<UserSummary>
 
+    @GET("api/v1/admin/pending-employees")
+    suspend fun listPendingEmployees(): List<UserSummary>
+
+    @POST("api/v1/admin/employees/{userId}/approve")
+    suspend fun approveEmployee(@Path("userId") userId: String): UserSummary
+
+    @POST("api/v1/admin/employees/{userId}/reject")
+    suspend fun rejectEmployee(@Path("userId") userId: String)
+
     @PATCH("api/v1/admin/employees/{userId}")
     suspend fun updateEmployee(
         @Path("userId") userId: String,

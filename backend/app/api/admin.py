@@ -159,6 +159,104 @@ def list_employees(admin: AuthContext = Depends(require_admin), db: Session = De
     return [UserSummary.model_validate(u) for u in users]
 
 
+@router.get("/pending-employees", response_model=list[UserSummary])
+def list_pending_employees(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    users = db.scalars(
+        select(User)
+        .where(
+            User.org_id == admin.org_id,
+            User.role == UserRole.EMPLOYEE.value,
+            User.is_active.is_(False),
+            User.consent_version == "pending",
+        )
+        .order_by(desc(User.created_at))
+    ).all()
+    return [UserSummary.model_validate(u) for u in users]
+
+
+@router.post("/employees/{user_id}/approve", response_model=UserSummary)
+def approve_employee(
+    user_id: str,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user or user.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    user.is_active = True
+    user.consent_version = "1.0"
+    now = datetime.now(timezone.utc)
+    open_reqs = db.scalars(
+        select(Alert).where(
+            Alert.org_id == admin.org_id,
+            Alert.user_id == user.id,
+            Alert.alert_type == "access_request",
+            Alert.status == AlertStatus.OPEN.value,
+        )
+    ).all()
+    for a in open_reqs:
+        a.status = AlertStatus.RESOLVED.value
+        a.resolved_at = now
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="employee.approve",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": user.email},
+    )
+    db.commit()
+    db.refresh(user)
+    return UserSummary.model_validate(user)
+
+
+@router.post("/employees/{user_id}/reject", status_code=status.HTTP_204_NO_CONTENT)
+def reject_employee(
+    user_id: str,
+    request: Request,
+    admin: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user or user.org_id != admin.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+    if user.role == UserRole.ADMIN.value:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot reject an admin account")
+    user.is_active = False
+    user.consent_version = "rejected"
+    now = datetime.now(timezone.utc)
+    open_reqs = db.scalars(
+        select(Alert).where(
+            Alert.org_id == admin.org_id,
+            Alert.user_id == user.id,
+            Alert.alert_type == "access_request",
+            Alert.status == AlertStatus.OPEN.value,
+        )
+    ).all()
+    for a in open_reqs:
+        a.status = AlertStatus.RESOLVED.value
+        a.resolved_at = now
+    tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for rt in tokens:
+        rt.revoked_at = now
+    record_audit_log(
+        db,
+        org_id=admin.org_id,
+        actor_user_id=admin.user.id,
+        action="employee.reject",
+        target_type="user",
+        target_id=user.id,
+        ip_address=get_client_ip(request),
+        details={"email": user.email},
+    )
+    db.commit()
+
+
 @router.patch("/employees/{user_id}", response_model=UserSummary)
 def update_employee(
     user_id: str,

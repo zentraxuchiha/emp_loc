@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, get_client_ip, get_current_auth
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
     generate_opaque_token,
@@ -23,6 +24,9 @@ from app.core.security import (
     verify_password,
 )
 from app.models.entities import (
+    Alert,
+    AlertSeverity,
+    AlertStatus,
     Device,
     Invitation,
     Organization,
@@ -285,6 +289,16 @@ async def google_sign_in(
                 detail="Admin accounts must sign in with email and password only",
             )
         if not user.is_active:
+            if user.consent_version == "pending":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Your account is awaiting administrator approval.",
+                )
+            if user.consent_version == "rejected":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied by administrator.",
+                )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
     else:
         if not payload.consent_accepted:
@@ -292,22 +306,56 @@ async def google_sign_in(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
             )
+        client_ip = get_client_ip(request) or "unknown"
+        allowed, retry_after = rate_limiter.check(f"signup:{client_ip}", 5, 300)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many sign-in requests. Try again in {retry_after}s.",
+            )
         org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
         if not org:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Organization not initialized")
 
+        # Require explicit Admin Accept/Reject before granting access (anti-spam / DDoS gate).
         user = User(
             org_id=org.id,
             email=email,
             full_name=display_name,
             role=UserRole.EMPLOYEE.value,
             password_hash=hash_password(generate_opaque_token(24)),
-            is_active=True,
+            is_active=False,
             consent_accepted_at=now,
-            consent_version=payload.consent_version,
+            consent_version="pending",
         )
         db.add(user)
         db.flush()
+        db.add(
+            Alert(
+                org_id=org.id,
+                user_id=user.id,
+                alert_type="access_request",
+                severity=AlertSeverity.WARNING.value,
+                status=AlertStatus.OPEN.value,
+                title="New Employee Approval Request",
+                message=f"{display_name} ({email}) requested access via Google Sign-In. Open Team to Accept or Reject.",
+            )
+        )
+        record_audit_log(
+            db,
+            org_id=org.id,
+            actor_user_id=user.id,
+            action="auth.access_request",
+            target_type="user",
+            target_id=user.id,
+            ip_address=client_ip,
+            details={"email": email, "method": "google"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access request sent. Waiting for administrator approval.",
+        )
 
     device_id = None
     if payload.device_fingerprint:
@@ -452,12 +500,29 @@ def verify_email_otp(
                 detail="Admin accounts must sign in with email and password only",
             )
         if not user.is_active:
+            if user.consent_version == "pending":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Your account is awaiting administrator approval.",
+                )
+            if user.consent_version == "rejected":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied by administrator.",
+                )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
     else:
         if not payload.consent_accepted:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Please accept shift-based location tracking consent first",
+            )
+        client_ip = get_client_ip(request) or "unknown"
+        allowed, retry_after = rate_limiter.check(f"signup:{client_ip}", 5, 300)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many sign-in requests. Try again in {retry_after}s.",
             )
         org = db.scalar(select(Organization).where(Organization.is_active.is_(True)).order_by(Organization.created_at.asc()))
         if not org:
@@ -470,12 +535,38 @@ def verify_email_otp(
             full_name=display_name,
             role=UserRole.EMPLOYEE.value,
             password_hash=hash_password(generate_opaque_token(24)),
-            is_active=True,
+            is_active=False,
             consent_accepted_at=now,
-            consent_version=payload.consent_version,
+            consent_version="pending",
         )
         db.add(user)
         db.flush()
+        db.add(
+            Alert(
+                org_id=org.id,
+                user_id=user.id,
+                alert_type="access_request",
+                severity=AlertSeverity.WARNING.value,
+                status=AlertStatus.OPEN.value,
+                title="New Employee Approval Request",
+                message=f"{display_name} ({email}) requested access via email verification. Open Team to Accept or Reject.",
+            )
+        )
+        record_audit_log(
+            db,
+            org_id=org.id,
+            actor_user_id=user.id,
+            action="auth.access_request",
+            target_type="user",
+            target_id=user.id,
+            ip_address=client_ip,
+            details={"email": email, "method": "email_otp"},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access request sent. Waiting for administrator approval.",
+        )
 
     device_id = None
     if payload.device_fingerprint:
