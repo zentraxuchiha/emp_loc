@@ -254,22 +254,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                 shadowElevation = 2.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
-                        value = mobileNumber,
-                        onValueChange = { input ->
-                            mobileNumber = input.filter { it.isDigit() || it == '+' }.take(15)
-                            statusMessage = null
-                        },
-                        label = { Text("Mobile Number * / মোবাইল নম্বর *") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Consent placed prominently ABOVE Google Sign-In
+                    // 1. Consent ALWAYS at the top (single checkbox, English + Bengali)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -302,7 +290,22 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         }
                     }
 
-                    // Authentic Google Sign-In button (Primary Focus)
+                    // 2. Mandatory Mobile Number BELOW Consent
+                    OutlinedTextField(
+                        value = mobileNumber,
+                        onValueChange = { input ->
+                            mobileNumber = input.filter { it.isDigit() || it == '+' }.take(15)
+                            statusMessage = null
+                        },
+                        label = { Text("Mobile Number *", maxLines = 1) },
+                        placeholder = { Text("10-digit number / ১০ সংখ্যার নম্বর", style = MaterialTheme.typography.bodySmall) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // 3. Authentic Google Sign-In button (Primary Focus)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
