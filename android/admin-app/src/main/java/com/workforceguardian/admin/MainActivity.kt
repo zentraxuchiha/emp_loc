@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
@@ -530,6 +531,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var editingEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
     var editingEmployeePhone by remember { mutableStateOf("") }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var historyUserId by remember { mutableStateOf<String?>(null) }
     var history30d by remember { mutableStateOf<List<DailyVisitSummary>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
@@ -628,56 +630,117 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (tab == 0) "Admin" else "KarmDrishti",
-                        maxLines = 1,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF0F172A)
-                    )
-                },
-                actions = {
-                    IconButton(onClick = {
-                        if (!hasSmsPermission) {
-                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
-                        } else {
-                            smsRelayEnabled = !smsRelayEnabled
-                            smsPrefs.edit().putBoolean(SmsRelayService.KEY_ENABLED, smsRelayEnabled).apply()
-                            val count = smsPrefs.getInt(SmsRelayService.KEY_SENT_COUNT, 0)
-                            android.widget.Toast.makeText(
-                                context,
-                                if (smsRelayEnabled) "SIM SMS Relay ON (2.5s · $count sent)" else "SIM SMS Relay OFF",
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }) {
-                        Icon(
-                            Icons.Default.Sms,
-                            contentDescription = "SIM SMS Relay",
-                            tint = when {
-                                !hasSmsPermission -> Color(0xFFD97706)
-                                smsRelayEnabled -> Color(0xFF0F766E)
-                                else -> Color(0xFF94A3B8)
-                            }
+            androidx.compose.foundation.layout.Column {
+                TopAppBar(
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.White,
+                        titleContentColor = Color(0xFF0F172A)
+                    ),
+                    title = {
+                        Text(
+                            when (tab) {
+                                0 -> "Home"
+                                1 -> "Live Map"
+                                2 -> "Team"
+                                else -> "Alerts"
+                            },
+                            maxLines = 1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0F172A)
                         )
-                    }
-                    IconButton(onClick = { showChangePasswordDialog = true }) {
-                        Icon(Icons.Default.LockReset, contentDescription = "Change Password")
-                    }
-                    IconButton(enabled = !isRefreshing, onClick = { refreshAll() }) {
-                        if (isRefreshing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    },
+                    actions = {
+                        IconButton(enabled = !isRefreshing, onClick = { refreshAll() }) {
+                            if (isRefreshing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color(0xFF0F766E)
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Refresh",
+                                    tint = Color(0xFF334155)
+                                )
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { showOverflowMenu = true }) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "More options",
+                                    tint = Color(0xFF334155)
+                                )
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                containerColor = Color.White
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Sms,
+                                            contentDescription = null,
+                                            tint = if (hasSmsPermission && smsRelayEnabled) Color(0xFF0F766E) else Color(0xFF64748B)
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            when {
+                                                !hasSmsPermission -> "Allow SMS Relay"
+                                                smsRelayEnabled -> "SMS Relay: ON"
+                                                else -> "SMS Relay: OFF"
+                                            },
+                                            color = Color(0xFF0F172A)
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        if (!hasSmsPermission) {
+                                            smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                                        } else {
+                                            smsRelayEnabled = !smsRelayEnabled
+                                            smsPrefs.edit().putBoolean(SmsRelayService.KEY_ENABLED, smsRelayEnabled).apply()
+                                            val count = smsPrefs.getInt(SmsRelayService.KEY_SENT_COUNT, 0)
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                if (smsRelayEnabled) "SIM SMS Relay ON (2.5s · $count sent)" else "SIM SMS Relay OFF",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.LockReset,
+                                            contentDescription = null,
+                                            tint = Color(0xFF334155)
+                                        )
+                                    },
+                                    text = { Text("Change Password", color = Color(0xFF0F172A)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showChangePasswordDialog = true
+                                    }
+                                )
+                                androidx.compose.material3.HorizontalDivider(color = Color(0xFFF1F5F9))
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Sign Out", color = Color(0xFF334155)) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        SmsRelayService.stop(context)
+                                        onLogout()
+                                    }
+                                )
+                            }
                         }
                     }
-                    TextButton(onClick = {
-                        SmsRelayService.stop(context)
-                        onLogout()
-                    }) { Text("Sign Out") }
-                }
-            )
+                )
+                androidx.compose.material3.HorizontalDivider(color = Color(0xFFE2E8F0))
+            }
         },
         bottomBar = {
             NavigationBar {
