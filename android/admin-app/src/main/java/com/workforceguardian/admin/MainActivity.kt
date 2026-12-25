@@ -943,20 +943,20 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     confirmAction?.let { (applicant, isApprove) ->
         AlertDialog(
             onDismissRequest = { confirmAction = null },
-            title = { Text(if (isApprove) "Confirm Accept Employee" else "Confirm Reject Employee") },
+            title = { Text(if (isApprove) "Confirm Accept Employee" else "Confirm Revoke Account") },
             text = {
                 Text(
                     if (isApprove) {
                         "Are you sure you want to APPROVE ${applicant.fullName} (${applicant.email}) and grant access to KarmDrishti?"
                     } else {
-                        "Are you sure you want to REJECT ${applicant.fullName} (${applicant.email})? They will be blocked from signing in."
+                        "Are you sure you want to REVOKE ${applicant.fullName} (${applicant.email})? They will see 'You are revoked' and stay blocked until you Accept or Delete them."
                     }
                 )
             },
             confirmButton = {
                 Button(
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = if (isApprove) StatusLiveGreen else StatusRiskRed
+                        containerColor = if (isApprove) StatusLiveGreen else StatusStaleAmber
                     ),
                     onClick = {
                         confirmAction = null
@@ -970,18 +970,21 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             }.onSuccess {
                                 Toast.makeText(
                                     context,
-                                    if (isApprove) "${applicant.fullName} approved" else "${applicant.fullName} rejected",
+                                    if (isApprove) "${applicant.fullName} approved" else "${applicant.fullName} revoked",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 pendingEmployees = pendingEmployees.filterNot { it.id == applicant.id }
                                 revokedEmployees = revokedEmployees.filterNot { it.id == applicant.id }
+                                if (!isApprove && selectedEmployee?.userId == applicant.id) {
+                                    selectedEmployee = null
+                                }
                                 refreshAll()
                             }.onFailure { err ->
                                 Toast.makeText(context, "Action failed: ${err.message}", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
-                ) { Text(if (isApprove) "Confirm Accept" else "Confirm Reject") }
+                ) { Text(if (isApprove) "Confirm Accept" else "Confirm Revoke") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
@@ -1205,11 +1208,28 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
                     Text("Edit Employee")
                 }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusStaleAmber),
+                    onClick = {
+                        confirmAction = com.workforceguardian.core.network.UserSummary(
+                            id = emp.userId,
+                            orgId = "",
+                            email = emp.email,
+                            fullName = emp.fullName,
+                            phone = emp.phone,
+                            employeeCode = emp.employeeCode,
+                            department = emp.department,
+                            role = "employee",
+                            isActive = emp.isActive
+                        ) to false
+                    }
+                ) { Text("Revoke Account (Block Access)", color = StatusStaleAmber) }
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
                     onClick = { confirmDeleteEmployee = emp }
-                ) { Text("Delete Employee") }
+                ) { Text("Delete Employee (Permanent)") }
                 Spacer(Modifier.height(16.dp))
             }
         }

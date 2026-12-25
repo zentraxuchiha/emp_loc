@@ -265,6 +265,17 @@ def reject_employee(
     ).all()
     for rt in tokens:
         rt.revoked_at = now
+    devices = db.scalars(select(Device).where(Device.user_id == user.id)).all()
+    for d in devices:
+        d.is_revoked = True
+        d.revoked_reason = "Revoked by administrator"
+        d.revoked_at = now
+    shifts = db.scalars(
+        select(Shift).where(Shift.user_id == user.id, Shift.status == ShiftStatus.ACTIVE.value)
+    ).all()
+    for s in shifts:
+        s.status = ShiftStatus.ENDED.value
+        s.ended_at = now
     record_audit_log(
         db,
         org_id=admin.org_id,
