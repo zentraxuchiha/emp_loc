@@ -8,7 +8,7 @@ from email.message import EmailMessage
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_client_ip, get_current_auth
@@ -28,9 +28,12 @@ from app.models.entities import (
     AlertSeverity,
     AlertStatus,
     Device,
+    IntegrityEvent,
     Invitation,
+    LocationPing,
     Organization,
     RefreshToken,
+    Shift,
     User,
     UserRole,
     new_id,
@@ -650,3 +653,43 @@ def logout(payload: RefreshRequest, auth: AuthContext = Depends(get_current_auth
 @router.get("/me", response_model=UserSummary)
 def get_me(auth: AuthContext = Depends(get_current_auth)):
     return UserSummary.model_validate(auth.user)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_my_account(
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    if auth.user.role == UserRole.ADMIN.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin accounts cannot self-delete.",
+        )
+
+    user_id = auth.user.id
+    org_id = auth.org_id
+    deleted_email = auth.user.email
+    deleted_name = auth.user.full_name
+
+    # Permanently clear account & bound devices so the employee may re-register cleanly
+    # (still subject to Admin approval, consent, mobile number, and SIM/device integrity checks).
+    db.execute(delete(LocationPing).where(LocationPing.user_id == user_id))
+    db.execute(delete(IntegrityEvent).where(IntegrityEvent.user_id == user_id))
+    db.execute(delete(Alert).where(Alert.user_id == user_id))
+    db.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
+    db.execute(delete(Shift).where(Shift.user_id == user_id))
+    db.execute(delete(Device).where(Device.user_id == user_id))
+    db.delete(auth.user)
+
+    record_audit_log(
+        db,
+        org_id=org_id,
+        actor_user_id=None,
+        action="employee.self_delete",
+        target_type="user",
+        target_id=user_id,
+        ip_address=get_client_ip(request),
+        details={"email": deleted_email, "full_name": deleted_name},
+    )
+    db.commit()

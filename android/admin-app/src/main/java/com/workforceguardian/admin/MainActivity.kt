@@ -386,6 +386,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var pendingEmployees by remember { mutableStateOf<List<com.workforceguardian.core.network.UserSummary>>(emptyList()) }
     var revokedEmployees by remember { mutableStateOf<List<com.workforceguardian.core.network.UserSummary>>(emptyList()) }
     var confirmAction by remember { mutableStateOf<Pair<com.workforceguardian.core.network.UserSummary, Boolean>?>(null) }
+    var confirmDeleteEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
     var auditLogs by remember { mutableStateOf<List<AuditLogResponse>>(emptyList()) }
     var integrityEvents by remember { mutableStateOf<List<IntegrityEventResponse>>(emptyList()) }
     var showRiskDialog by remember { mutableStateOf(false) }
@@ -801,10 +802,25 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                                 Text("Mobile: $it", style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
-                                        Button(
-                                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
-                                            onClick = { confirmAction = rev to true }
-                                        ) { Text("Accept") }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            TextButton(onClick = {
+                                                scope.launch {
+                                                    runCatching { api.revokeEmployee(rev.id) }
+                                                        .onSuccess {
+                                                            Toast.makeText(context, "${rev.fullName} deleted", Toast.LENGTH_SHORT).show()
+                                                            revokedEmployees = revokedEmployees.filterNot { it.id == rev.id }
+                                                            refreshAll()
+                                                        }
+                                                        .onFailure { err ->
+                                                            Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                }
+                                            }) { Text("Delete", color = StatusRiskRed) }
+                                            Button(
+                                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                                                onClick = { confirmAction = rev to true }
+                                            ) { Text("Accept") }
+                                        }
                                     }
                                 }
                             }
@@ -885,6 +901,43 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
             }
         }
+    }
+
+    confirmDeleteEmployee?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDeleteEmployee = null },
+            title = { Text("Confirm Delete Employee") },
+            text = {
+                Text(
+                    "Permanently delete ${target.fullName} (${target.email}) and their bound device/location records? " +
+                        "They can create a fresh account with the same Gmail after deletion (requires your approval)."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                    onClick = {
+                        confirmDeleteEmployee = null
+                        scope.launch {
+                            runCatching {
+                                api.revokeEmployee(target.userId)
+                            }.onSuccess {
+                                Toast.makeText(context, "${target.fullName} deleted", Toast.LENGTH_SHORT).show()
+                                selectedEmployee = null
+                                selectedHistory = emptyList()
+                                employees = employees.filterNot { it.userId == target.userId }
+                                refreshAll()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) { Text("Delete Permanently") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteEmployee = null }) { Text("Cancel") }
+            }
+        )
     }
 
     confirmAction?.let { (applicant, isApprove) ->
@@ -1155,22 +1208,8 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
-                    onClick = {
-                        scope.launch {
-                            runCatching {
-                                api.revokeEmployee(emp.userId)
-                            }.onSuccess {
-                                Toast.makeText(context, "${emp.fullName} revoked", Toast.LENGTH_SHORT).show()
-                                selectedEmployee = null
-                                selectedHistory = emptyList()
-                                employees = employees.filterNot { it.userId == emp.userId }
-                                refreshAll()
-                            }.onFailure { err ->
-                                Toast.makeText(context, "Revoke failed: ${err.message}", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                ) { Text("Revoke / Delete Employee") }
+                    onClick = { confirmDeleteEmployee = emp }
+                ) { Text("Delete Employee") }
                 Spacer(Modifier.height(16.dp))
             }
         }

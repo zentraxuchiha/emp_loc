@@ -635,6 +635,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var revokedPopup by remember { mutableStateOf(false) }
     var simAlertMessage by remember { mutableStateOf<String?>(null) }
     var simAlertReported by remember { mutableStateOf(false) }
+    var confirmSelfDelete by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
 
     fun evaluateSimIntegrity(bindIfEmpty: Boolean): Boolean {
         val sim = SimBindingHelper.read(context)
@@ -893,7 +895,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
         }
     }
 
-    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null || simAlertMessage != null || showRequirementsPopup
+    val showOverlay = devModeBlocked || revokedPopup || mockPopupMessage != null || simAlertMessage != null || confirmSelfDelete || showRequirementsPopup
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
@@ -1152,6 +1154,15 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Support / সহায়তা", style = MaterialTheme.typography.titleMedium)
                 Text("Contact your organization administrator for shift adjustments, device replacement, or account issues.")
                 Text("শিফট পরিবর্তন, ফোন পরিবর্তন বা অ্যাকাউন্ট সমস্যার জন্য আপনার অ্যাডমিনের সাথে যোগাযোগ করুন।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isDeletingAccount,
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                    onClick = { confirmSelfDelete = true }
+                ) {
+                    Text(if (isDeletingAccount) "Deleting..." else "Delete Account / অ্যাকাউন্ট মুছে ফেলুন")
+                }
             }
         }
     }
@@ -1221,6 +1232,41 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     evaluateSimIntegrity(bindIfEmpty = false)
                                 }
                             ) { Text("Recheck SIM") }
+                        }
+                        confirmSelfDelete -> {
+                            Text("Delete Account?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = StatusRiskRed)
+                            Text("This permanently deletes your account, shifts, and device binding. You can create a fresh account with the same Gmail (subject to admin approval).")
+                            Text("এতে আপনার অ্যাকাউন্ট, শিফট ও ডিভাইস বাইন্ডিং স্থায়ীভাবে মুছে যাবে। পরে একই Gmail দিয়ে নতুন অ্যাকাউন্ট খুলতে পারবেন (অ্যাডমিন অনুমোদন সাপেক্ষে)।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !isDeletingAccount,
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
+                                onClick = {
+                                    isDeletingAccount = true
+                                    scope.launch {
+                                        runCatching {
+                                            LocationTrackingService.stop(context)
+                                            WorkforceApi.create(tokenStore).deleteMyAccount()
+                                        }.onSuccess {
+                                            tokenStore.boundSimSignature = null
+                                            tokenStore.boundSimSummary = null
+                                            tokenStore.deviceId = null
+                                            tokenStore.clearSession()
+                                            confirmSelfDelete = false
+                                            onLogout()
+                                        }.onFailure { err ->
+                                            statusBanner = "Delete failed: ${err.message}"
+                                            confirmSelfDelete = false
+                                        }
+                                        isDeletingAccount = false
+                                    }
+                                }
+                            ) { Text(if (isDeletingAccount) "Deleting..." else "Confirm Delete") }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !isDeletingAccount,
+                                onClick = { confirmSelfDelete = false }
+                            ) { Text("Cancel") }
                         }
                         showRequirementsPopup -> {
                             val guidance = remember(diagState.manufacturer) {

@@ -41,6 +41,9 @@ interface WorkforceApi {
     @GET("api/v1/auth/me")
     suspend fun me(): UserSummary
 
+    @DELETE("api/v1/auth/me")
+    suspend fun deleteMyAccount()
+
     @POST("api/v1/devices/register")
     suspend fun registerDevice(@Body body: DeviceRegisterRequest): DeviceResponse
 
