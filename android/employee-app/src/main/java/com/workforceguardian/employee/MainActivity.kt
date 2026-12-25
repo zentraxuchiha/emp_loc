@@ -376,7 +376,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                         OutlinedButton(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp),
+                                .height(50.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
                             onClick = {
@@ -393,9 +393,10 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Sign in with different email (OTP)",
+                                "Sign in with email",
                                 color = Color(0xFF334155),
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     } else {
@@ -459,7 +460,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                 OutlinedTextField(
                                     value = otpCode,
                                     onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) otpCode = it },
-                                    label = { Text("6-digit OTP code") },
+                                    label = { Text("6-digit verification code") },
                                     enabled = !isOtpLoading,
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -502,7 +503,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                             }.onSuccess {
                                                 onAuthenticated()
                                             }.onFailure { err ->
-                                                statusMessage = extractFriendlyHttpError(err, "OTP verification failed")
+                                                statusMessage = extractFriendlyHttpError(err, "Code verification failed")
                                             }
                                             isOtpLoading = false
                                         }
