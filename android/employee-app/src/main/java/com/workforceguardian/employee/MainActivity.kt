@@ -106,6 +106,8 @@ import com.workforceguardian.core.network.DeviceDiagnosticsRequest
 import com.workforceguardian.core.network.DeviceRegisterRequest
 import com.workforceguardian.core.network.EmailOtpRequest
 import com.workforceguardian.core.network.EmailOtpVerifyRequest
+import com.workforceguardian.core.network.PhoneOtpRequest
+import com.workforceguardian.core.network.PhoneOtpVerifyRequest
 import com.workforceguardian.core.network.GoogleAuthRequest
 import com.workforceguardian.core.network.LocationPingResponse
 import com.workforceguardian.core.network.LoginRequest
