@@ -174,6 +174,21 @@ def list_pending_employees(admin: AuthContext = Depends(require_admin), db: Sess
     return [UserSummary.model_validate(u) for u in users]
 
 
+@router.get("/revoked-employees", response_model=list[UserSummary])
+def list_revoked_employees(admin: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    users = db.scalars(
+        select(User)
+        .where(
+            User.org_id == admin.org_id,
+            User.role == UserRole.EMPLOYEE.value,
+            User.is_active.is_(False),
+            User.consent_version != "pending",
+        )
+        .order_by(desc(User.created_at))
+    ).all()
+    return [UserSummary.model_validate(u) for u in users]
+
+
 @router.post("/employees/{user_id}/approve", response_model=UserSummary)
 def approve_employee(
     user_id: str,
@@ -187,6 +202,12 @@ def approve_employee(
     user.is_active = True
     user.consent_version = "1.0"
     now = datetime.now(timezone.utc)
+    # Also un-revoke any devices owned by this employee when restored/approved
+    devices = db.scalars(select(Device).where(Device.user_id == user.id, Device.is_revoked.is_(True))).all()
+    for d in devices:
+        d.is_revoked = False
+        d.revoked_reason = None
+        d.revoked_at = None
     open_reqs = db.scalars(
         select(Alert).where(
             Alert.org_id == admin.org_id,

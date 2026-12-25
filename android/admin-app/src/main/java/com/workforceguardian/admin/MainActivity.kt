@@ -384,6 +384,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var geofences by remember { mutableStateOf<List<GeofenceResponse>>(emptyList()) }
     var alerts by remember { mutableStateOf<List<AlertResponse>>(emptyList()) }
     var pendingEmployees by remember { mutableStateOf<List<com.workforceguardian.core.network.UserSummary>>(emptyList()) }
+    var revokedEmployees by remember { mutableStateOf<List<com.workforceguardian.core.network.UserSummary>>(emptyList()) }
     var confirmAction by remember { mutableStateOf<Pair<com.workforceguardian.core.network.UserSummary, Boolean>?>(null) }
     var auditLogs by remember { mutableStateOf<List<AuditLogResponse>>(emptyList()) }
     var integrityEvents by remember { mutableStateOf<List<IntegrityEventResponse>>(emptyList()) }
@@ -443,9 +444,10 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     }
                     val pJob = async { runCatching { api.listPendingEmployees() }.onSuccess { pendingEmployees = it } }
+                    val rJob = async { runCatching { api.listRevokedEmployees() }.onSuccess { revokedEmployees = it } }
                     val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
                     val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
-                    awaitAll(dJob, eJob, gJob, aJob, pJob, lJob, iJob)
+                    awaitAll(dJob, eJob, gJob, aJob, pJob, rJob, lJob, iJob)
                 }
             } finally {
                 isRefreshing = false
@@ -753,6 +755,41 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 }
                             }
                         }
+                        if (revokedEmployees.isNotEmpty()) {
+                            item {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Revoked / Blocked Accounts (${revokedEmployees.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = StatusRiskRed
+                                )
+                            }
+                            items(revokedEmployees) { rev ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFFFEF2F2)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusRiskRed.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(rev.fullName, fontWeight = FontWeight.SemiBold)
+                                            Text(rev.email, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF475569))
+                                            rev.phone?.takeIf { it.isNotBlank() }?.let {
+                                                Text("Mobile: $it", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        Button(
+                                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                                            onClick = { confirmAction = rev to true }
+                                        ) { Text("Accept") }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -865,6 +902,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 pendingEmployees = pendingEmployees.filterNot { it.id == applicant.id }
+                                revokedEmployees = revokedEmployees.filterNot { it.id == applicant.id }
                                 refreshAll()
                             }.onFailure { err ->
                                 Toast.makeText(context, "Action failed: ${err.message}", Toast.LENGTH_SHORT).show()
