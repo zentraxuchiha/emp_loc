@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
 @Composable
 private fun EmployeeAppRoot(tokenStore: TokenStore) {
     var showSplash by remember { mutableStateOf(true) }
@@ -183,6 +184,7 @@ private fun EmployeeAppRoot(tokenStore: TokenStore) {
         )
     }
 }
+
 
 private data class ParsedPendingApproval(
     val token: String,
@@ -392,6 +394,7 @@ private fun PendingApprovalScreen(
     }
 }
 
+
 @Composable
 private fun GoogleGLogo(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(22.dp)) {
@@ -419,6 +422,7 @@ private fun GoogleGLogo(modifier: Modifier = Modifier) {
         )
     }
 }
+
 
 private fun extractFriendlyHttpError(err: Throwable, fallback: String): String =
     friendlyApiError(err, fallback)
@@ -991,6 +995,7 @@ private fun AuthScreen(
     }
 }
 
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
@@ -1287,47 +1292,79 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = if (showOverlay) Modifier.fillMaxSize().blur(12.dp) else Modifier.fillMaxSize(),
+        containerColor = Color(0xFFF8FAFC),
         topBar = {
-            TopAppBar(
-                title = { Text("KarmDrishti") },
-                actions = {
-                    TextButton(onClick = {
-                        LocationTrackingService.stop(context)
-                        // Clear SIM binding on explicit sign-out so another employee signing in
-                        // on the same device is not falsely blocked by the previous user's SIM.
-                        tokenStore.boundSimSignature = null
-                        tokenStore.boundSimSummary = null
-                        onLogout()
-                    }) { Text("Sign Out") }
-                }
-            )
+            Column {
+                TopAppBar(
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.White,
+                        titleContentColor = Color(0xFF0F172A)
+                    ),
+                    title = {
+                        Text(
+                            when (tab) {
+                                0 -> "Shift"
+                                1 -> "Diagnostics"
+                                2 -> "History"
+                                else -> "Privacy"
+                            },
+                            maxLines = 1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0F172A)
+                        )
+                    },
+                    actions = {
+                        TextButton(onClick = {
+                            LocationTrackingService.stop(context)
+                            tokenStore.boundSimSignature = null
+                            tokenStore.boundSimSummary = null
+                            onLogout()
+                        }) { Text("Sign Out", color = Color(0xFF0F766E), fontWeight = FontWeight.Medium) }
+                    }
+                )
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+            }
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
-                    label = { Text("Shift") }
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.BatteryChargingFull, contentDescription = null) },
-                    label = { Text("Diagnostics") }
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.History, contentDescription = null) },
-                    label = { Text("History") }
-                )
-                NavigationBarItem(
-                    selected = tab == 3,
-                    onClick = { tab = 3 },
-                    icon = { Icon(Icons.Default.PrivacyTip, contentDescription = null) },
-                    label = { Text("Privacy") }
-                )
+            Column {
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+                NavigationBar(containerColor = Color.White) {
+                    val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color(0xFF0F766E),
+                        selectedTextColor = Color(0xFF0F766E),
+                        indicatorColor = Color(0xFFECFDF5),
+                        unselectedIconColor = Color(0xFF64748B),
+                        unselectedTextColor = Color(0xFF64748B)
+                    )
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        colors = navColors,
+                        icon = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                        label = { Text("Shift") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        colors = navColors,
+                        icon = { Icon(Icons.Default.BatteryChargingFull, contentDescription = null) },
+                        label = { Text("Diagnostics") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 2,
+                        onClick = { tab = 2 },
+                        colors = navColors,
+                        icon = { Icon(Icons.Default.History, contentDescription = null) },
+                        label = { Text("History") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 3,
+                        onClick = { tab = 3 },
+                        colors = navColors,
+                        icon = { Icon(Icons.Default.PrivacyTip, contentDescription = null) },
+                        label = { Text("Privacy") }
+                    )
+                }
             }
         }
     ) { padding ->
@@ -1340,113 +1377,183 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Hello, ${tokenStore.userName ?: "Employee"}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    tokenStore.userName ?: "Employee",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF0F172A)
+                )
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (trackingState.isTracking) StatusLiveGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-                    )
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            if (trackingState.isTracking) "Status: TRACKING ACTIVE" else "Status: Tracking Off Shift",
-                            fontWeight = FontWeight.Bold,
-                            color = if (trackingState.isTracking) StatusLiveGreen else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text("Requested interval: 5 seconds (actual delivery depends on GPS & OS battery policy)")
-                        trackingState.lastLatitude?.let { lat ->
-                            Text("Latest fix: ${"%.5f".format(lat)}, ${"%.5f".format(trackingState.lastLongitude ?: 0.0)}")
-                        }
-                        trackingState.lastAccuracyMeters?.let { acc ->
-                            Text("Reported accuracy: ±${acc.toInt()} m")
-                        }
-                        Text("Last sync: ${trackingState.lastSyncTime ?: tokenStore.lastSyncIso ?: "Not yet synced"}")
-                        trackingState.lastError?.let {
-                            Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                statusBanner?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
-
-                Button(
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    enabled = activeShiftId == null && !isStartingShift,
-                    onClick = {
-                        if (isStartingShift) return@Button
-                        val diagCheck = DeviceDiagnosticsHelper.collect(context)
-                        diagState = diagCheck
-                        if (diagCheck.developerOptionsEnabled) {
-                            devModeBlocked = true
-                            statusBanner = "Developer Options is enabled. Disable Developer Options in Settings before starting your shift."
-                            return@Button
-                        }
-                        if (!diagCheck.fineLocationGranted ||
-                            !diagCheck.backgroundLocationGranted ||
-                            !diagCheck.gpsEnabled ||
-                            !diagCheck.batteryOptimizationIgnored
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            showRequirementsPopup = true
-                            return@Button
-                        }
-                        if (!evaluateSimIntegrity(bindIfEmpty = true)) {
-                            return@Button
-                        }
-
-                        scope.launch {
-                            isStartingShift = true
-                            runCatching {
-                                val api = WorkforceApi.create(tokenStore)
-                                api.startShift(ShiftStartRequest(deviceId = tokenStore.deviceId))
-                            }.onSuccess { shift ->
-                                activeShiftId = shift.id
-                                tokenStore.activeShiftId = shift.id
-                                statusBanner = null
-                                LocationTrackingService.start(context)
-                            }.onFailure { err ->
-                                statusBanner = "Could not start shift: ${friendlyApiError(err)}"
+                            Text(
+                                "Location Tracking",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0F172A)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (trackingState.isTracking) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (trackingState.isTracking) Color(0xFFA7F3D0) else Color(0xFFE2E8F0)
+                                )
+                            ) {
+                                Text(
+                                    if (trackingState.isTracking) "ACTIVE" else "OFF SHIFT",
+                                    color = if (trackingState.isTracking) Color(0xFF0F766E) else Color(0xFF475569),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
                             }
-                            isStartingShift = false
                         }
-                    }
-                ) {
-                    if (isStartingShift) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Starting shift...")
-                    } else {
-                        Text(if (allShiftRequirementsMet) "Start Shift & Enable Tracking" else "Complete Setup to Start Shift")
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
+                        val rawSync = trackingState.lastSyncTime ?: tokenStore.lastSyncIso
+                        val syncDisplay = formatIsoLocalShort(rawSync)
+                        val coordsDisplay = trackingState.lastLatitude?.let { lat ->
+                            "${"%.5f".format(lat)}, ${"%.5f".format(trackingState.lastLongitude ?: 0.0)}"
+                        } ?: "Waiting for GPS"
+                        val accDisplay = trackingState.lastAccuracyMeters?.let { "±${it.toInt()} m" } ?: "—"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("LAST SYNC", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(syncDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("ACCURACY", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                                Text(accDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("COORDINATES", style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B))
+                            Text(coordsDisplay, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color(0xFF0F172A))
+                        }
+                        trackingState.lastError?.let {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFCBD5E1))
+                            ) {
+                                Text(
+                                    it,
+                                    color = Color(0xFF334155),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
                     }
                 }
+                statusBanner?.let {
+                    Text(it, color = Color(0xFF334155), style = MaterialTheme.typography.bodySmall)
+                }
 
-                Button(
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    enabled = activeShiftId != null && !isEndingShift,
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
-                    onClick = {
-                        if (isEndingShift) return@Button
-                        scope.launch {
-                            isEndingShift = true
-                            runCatching {
-                                val api = WorkforceApi.create(tokenStore)
-                                api.endShift(ShiftEndRequest())
-                            }.onSuccess {
-                                activeShiftId = null
-                                tokenStore.activeShiftId = null
-                                statusBanner = null
-                                LocationTrackingService.stop(context)
-                            }.onFailure { err ->
-                                statusBanner = "Could not end shift: ${friendlyApiError(err)}"
+                if (activeShiftId == null) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !isStartingShift,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF0F766E),
+                            contentColor = Color.White
+                        ),
+                        onClick = {
+                            if (isStartingShift) return@Button
+                            val diagCheck = DeviceDiagnosticsHelper.collect(context)
+                            diagState = diagCheck
+                            if (diagCheck.developerOptionsEnabled) {
+                                devModeBlocked = true
+                                statusBanner = "Developer Options is enabled. Disable Developer Options in Settings before starting your shift."
+                                return@Button
                             }
-                            isEndingShift = false
+                            if (!diagCheck.fineLocationGranted ||
+                                !diagCheck.backgroundLocationGranted ||
+                                !diagCheck.gpsEnabled ||
+                                !diagCheck.batteryOptimizationIgnored
+                            ) {
+                                showRequirementsPopup = true
+                                return@Button
+                            }
+                            if (!evaluateSimIntegrity(bindIfEmpty = true)) {
+                                return@Button
+                            }
+
+                            scope.launch {
+                                isStartingShift = true
+                                runCatching {
+                                    val api = WorkforceApi.create(tokenStore)
+                                    api.startShift(ShiftStartRequest(deviceId = tokenStore.deviceId))
+                                }.onSuccess { shift ->
+                                    activeShiftId = shift.id
+                                    tokenStore.activeShiftId = shift.id
+                                    statusBanner = null
+                                    LocationTrackingService.start(context)
+                                }.onFailure { err ->
+                                    statusBanner = "Could not start shift: ${friendlyApiError(err)}"
+                                }
+                                isStartingShift = false
+                            }
+                        }
+                    ) {
+                        if (isStartingShift) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Starting shift...")
+                        } else {
+                            Text(
+                                if (allShiftRequirementsMet) "Start Shift" else "Complete Setup to Start",
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
-                ) {
-                    if (isEndingShift) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Ending shift...")
-                    } else {
-                        Text("End Shift & Stop Tracking")
+                } else {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !isEndingShift,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFF0F172A)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF0F172A)
+                        ),
+                        onClick = {
+                            if (isEndingShift) return@OutlinedButton
+                            scope.launch {
+                                isEndingShift = true
+                                runCatching {
+                                    val api = WorkforceApi.create(tokenStore)
+                                    api.endShift(ShiftEndRequest())
+                                }.onSuccess {
+                                    activeShiftId = null
+                                    tokenStore.activeShiftId = null
+                                    statusBanner = null
+                                    LocationTrackingService.stop(context)
+                                }.onFailure { err ->
+                                    statusBanner = "Could not end shift: ${friendlyApiError(err)}"
+                                }
+                                isEndingShift = false
+                            }
+                        }
+                    ) {
+                        if (isEndingShift) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF0F172A))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ending shift...")
+                        } else {
+                            Text("End Shift", fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1851,5 +1958,17 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             }
         }
     }
+    }
+}
+
+
+private fun formatIsoLocalShort(iso: String?): String {
+    if (iso.isNullOrBlank()) return "Not yet synced"
+    return runCatching {
+        val instant = java.time.OffsetDateTime.parse(iso).toInstant()
+        val local = instant.atZone(java.time.ZoneId.systemDefault())
+        java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a", java.util.Locale.ENGLISH).format(local)
+    }.getOrElse {
+        iso.take(19).replace("T", " ")
     }
 }
