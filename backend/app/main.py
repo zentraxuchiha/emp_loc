@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -74,6 +75,21 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def sanitized_validation_exception_handler(_request: Request, exc: RequestValidationError):
+        # Never echo raw request inputs (e.g. passwords, tokens) back in 422 responses.
+        sanitized = []
+        for err in exc.errors():
+            sanitized.append({
+                "loc": err.get("loc", []),
+                "msg": err.get("msg", "Invalid value"),
+                "type": err.get("type", "value_error"),
+            })
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"detail": sanitized},
+        )
 
     @app.middleware("http")
     async def security_and_rate_limit_middleware(request: Request, call_next):

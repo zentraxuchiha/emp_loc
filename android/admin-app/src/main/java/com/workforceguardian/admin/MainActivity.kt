@@ -271,9 +271,17 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                         }.onSuccess { onLogin() }
                             .onFailure { err ->
                                 error = if (err is retrofit2.HttpException) {
-                                    val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
-                                    val detail = runCatching { org.json.JSONObject(body ?: "").optString("detail") }.getOrNull()
-                                    if (!detail.isNullOrBlank()) detail else "HTTP ${err.code()}: ${err.message()}"
+                                    if (err.code() == 401 || err.code() == 422) {
+                                        "Invalid email or password."
+                                    } else {
+                                        val body = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+                                        val detail = runCatching {
+                                            val obj = org.json.JSONObject(body ?: "")
+                                            val raw = obj.opt("detail")
+                                            if (raw is String) raw else null
+                                        }.getOrNull()
+                                        if (!detail.isNullOrBlank()) detail else "Sign in failed (HTTP ${err.code()})"
+                                    }
                                 } else {
                                     err.message ?: "Login failed"
                                 }
