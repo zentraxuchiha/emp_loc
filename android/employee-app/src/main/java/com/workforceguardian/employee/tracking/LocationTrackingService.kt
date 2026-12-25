@@ -82,6 +82,8 @@ class LocationTrackingService : Service() {
         }
 
         startForeground(NOTIFICATION_ID, buildNotification("Shift tracking active (5s requested interval)"))
+        LocationWatchdogJobService.schedule(this)
+        scheduleWatchdogAlarm(this, 45_000L)
         startLocationUpdates()
         return START_STICKY
     }
@@ -315,17 +317,8 @@ class LocationTrackingService : Service() {
     }
 
     private fun stopTrackingAndSelf() {
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val cancelIntent = Intent(applicationContext, BootAndRestartReceiver::class.java).apply {
-            action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
-        }
-        val pending = PendingIntent.getBroadcast(
-            applicationContext,
-            4102,
-            cancelIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
-        )
-        if (pending != null) am.cancel(pending)
+        LocationWatchdogJobService.cancel(this)
+        cancelWatchdogAlarm(this)
 
         fusedCallback?.let { cb -> fusedClient?.removeLocationUpdates(cb) }
         fallbackListener?.let { listener -> locationManager?.removeUpdates(listener) }
@@ -335,24 +328,8 @@ class LocationTrackingService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // On older vivo/Xiaomi/OPPO phones, swiping from Recents can kill the service.
-        // Schedule an Doze-aware restart broadcast so tracking resumes during active shifts.
         if (!tokenStore.activeShiftId.isNullOrBlank()) {
-            val restartIntent = Intent(applicationContext, BootAndRestartReceiver::class.java).apply {
-                action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
-            }
-            val pending = PendingIntent.getBroadcast(
-                applicationContext,
-                4102,
-                restartIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 1_500L,
-                pending
-            )
+            scheduleWatchdogAlarm(applicationContext, 1_500L)
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -412,6 +389,40 @@ class LocationTrackingService : Service() {
         fun stop(context: Context) {
             val intent = Intent(context, LocationTrackingService::class.java).apply { action = ACTION_STOP }
             context.startService(intent)
+        }
+
+        fun scheduleWatchdogAlarm(context: Context, delayMs: Long) {
+            val restartIntent = Intent(context, BootAndRestartReceiver::class.java).apply {
+                action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                4102,
+                restartIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + delayMs,
+                pending
+            )
+        }
+
+        fun cancelWatchdogAlarm(context: Context) {
+            val cancelIntent = Intent(context, BootAndRestartReceiver::class.java).apply {
+                action = BootAndRestartReceiver.ACTION_RESTART_TRACKING
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                4102,
+                cancelIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+            )
+            if (pending != null) {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                am.cancel(pending)
+            }
         }
     }
 }
