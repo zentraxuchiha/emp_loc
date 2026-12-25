@@ -218,6 +218,51 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     var isOtpLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    var pendingGoogleIdToken by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingGoogleIdToken) {
+        val idToken = pendingGoogleIdToken ?: return@LaunchedEffect
+        val api = WorkforceApi.create(tokenStore)
+        val diag = DeviceDiagnosticsHelper.collect(context)
+        val fp = tokenStore.getOrCreateDeviceFingerprint()
+        while (pendingGoogleIdToken == idToken) {
+            kotlinx.coroutines.delay(4_000L)
+            val attempt = runCatching {
+                api.googleSignIn(
+                    GoogleAuthRequest(
+                        idToken = idToken,
+                        phone = mobileNumber.trim().ifBlank { null },
+                        phoneVerificationToken = verifiedPhoneToken,
+                        consentAccepted = true,
+                        deviceFingerprint = fp,
+                        manufacturer = diag.manufacturer,
+                        model = diag.model,
+                        androidVersion = diag.androidVersion,
+                        sdkInt = diag.sdkInt
+                    )
+                )
+            }
+            attempt.onSuccess { tokens ->
+                tokenStore.saveSession(tokens)
+                tokenStore.consentAccepted = true
+                pendingGoogleIdToken = null
+                infoMessage = null
+                statusMessage = null
+                onAuthenticated()
+                return@LaunchedEffect
+            }.onFailure { err ->
+                val msg = extractFriendlyHttpError(err, "")
+                val stillPending = msg.contains("awaiting administrator approval", ignoreCase = true) ||
+                    msg.contains("Access request sent", ignoreCase = true)
+                if (!stillPending) {
+                    pendingGoogleIdToken = null
+                    infoMessage = null
+                    statusMessage = msg.ifBlank { "Please sign in with Google again." }
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color(0xFFF8FAFC)
@@ -442,6 +487,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                 isGoogleLoading = true
                                 statusMessage = null
                                 infoMessage = null
+                                var lastGoogleIdToken: String? = null
                                 runCatching {
                                     val cm = CredentialManager.create(context)
                                     val googleIdOption = GetGoogleIdOption.Builder()
@@ -454,6 +500,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                         .build()
                                     val result = cm.getCredential(context, request)
                                     val googleCred = GoogleIdTokenCredential.createFrom(result.credential.data)
+                                    lastGoogleIdToken = googleCred.idToken
                                     val api = WorkforceApi.create(tokenStore)
                                     val diag = DeviceDiagnosticsHelper.collect(context)
                                     val fp = tokenStore.getOrCreateDeviceFingerprint()
@@ -473,9 +520,19 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     tokenStore.saveSession(tokens)
                                     tokenStore.consentAccepted = true
                                 }.onSuccess {
+                                    pendingGoogleIdToken = null
                                     onAuthenticated()
                                 }.onFailure { err ->
-                                    statusMessage = extractFriendlyHttpError(err, "Google Sign-In failed")
+                                    val msg = extractFriendlyHttpError(err, "Google Sign-In failed")
+                                    val isPending = msg.contains("awaiting administrator approval", ignoreCase = true) ||
+                                        msg.contains("Access request sent", ignoreCase = true)
+                                    if (isPending && !lastGoogleIdToken.isNullOrBlank()) {
+                                        pendingGoogleIdToken = lastGoogleIdToken
+                                        statusMessage = null
+                                        infoMessage = "Waiting for administrator approval — you will be signed in automatically once accepted."
+                                    } else {
+                                        statusMessage = msg
+                                    }
                                 }
                                 isGoogleLoading = false
                             }
