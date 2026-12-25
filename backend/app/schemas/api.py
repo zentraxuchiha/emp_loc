@@ -300,6 +300,7 @@ class LiveEmployeeSnapshot(BaseModel):
     manufacturer: Optional[str] = None
     model: Optional[str] = None
     android_version: Optional[str] = None
+    sim_summary: Optional[str] = None
     is_rooted_reported: bool = False
     integrity_score: int = 0
     integrity_flags: list[str] = Field(default_factory=list)

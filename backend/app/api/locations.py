@@ -364,6 +364,11 @@ def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session 
                 manufacturer=device.manufacturer if device else None,
                 model=device.model if device else None,
                 android_version=device.android_version if device else None,
+                sim_summary=(
+                    device.device_name
+                    if device and device.device_name and (device.device_name.startswith("SIM") or device.device_name.startswith("No SIM"))
+                    else None
+                ),
                 is_rooted_reported=device.is_rooted_reported if device else False,
                 integrity_score=last_ping.integrity_score if last_ping else 0,
                 integrity_flags=last_ping.integrity_flags if last_ping else [],

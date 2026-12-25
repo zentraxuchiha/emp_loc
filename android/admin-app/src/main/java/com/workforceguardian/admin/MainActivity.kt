@@ -1041,6 +1041,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Text("Accuracy: ${emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A"}")
                 Text("Battery: ${emp.batteryPercent ?: "?"}% ${if (emp.isCharging == true) "(Charging)" else ""}")
                 Text("Device: ${emp.manufacturer ?: "?"} ${emp.model ?: ""} • Android ${emp.androidVersion ?: "?"}")
+                Text("SIM: ${emp.simSummary ?: "Pending sync"}")
                 Text("Last Sync: ${emp.lastReceivedAt ?: "Never"}")
                 if (emp.integrityScore >= 40) {
                     Text(

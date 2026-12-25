@@ -27,6 +27,7 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.workforceguardian.core.diagnostics.DeviceDiagnosticsHelper
+import com.workforceguardian.core.diagnostics.SimBindingHelper
 import com.workforceguardian.core.network.DeviceDiagnosticsRequest
 import com.workforceguardian.core.network.LocationBatchRequest
 import com.workforceguardian.core.network.LocationPingInput
@@ -279,6 +280,7 @@ class LocationTrackingService : Service() {
             _state.value = _state.value.copy(lastSyncTime = syncIso, lastError = null)
 
             tokenStore.deviceId?.let { devId ->
+                val sim = SimBindingHelper.read(this)
                 runCatching {
                     api.updateDiagnostics(
                         devId,
@@ -292,7 +294,9 @@ class LocationTrackingService : Service() {
                             networkType = diag.networkType,
                             isRootedReported = diag.isRootedIndicator,
                             manufacturer = diag.manufacturer,
-                            androidVersion = diag.androidVersion
+                            androidVersion = diag.androidVersion,
+                            simPresent = if (sim.permissionGranted) sim.hasActiveSim else null,
+                            simSummary = if (sim.permissionGranted) sim.summary else null
                         )
                     )
                 }

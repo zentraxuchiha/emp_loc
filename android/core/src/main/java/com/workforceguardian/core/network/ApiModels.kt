@@ -203,6 +203,7 @@ data class LiveEmployeeSnapshot(
     val manufacturer: String? = null,
     val model: String? = null,
     @SerializedName("android_version") val androidVersion: String? = null,
+    @SerializedName("sim_summary") val simSummary: String? = null,
     @SerializedName("is_rooted_reported") val isRootedReported: Boolean = false,
     @SerializedName("integrity_score") val integrityScore: Int = 0,
     @SerializedName("integrity_flags") val integrityFlags: List<String> = emptyList()

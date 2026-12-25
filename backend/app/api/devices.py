@@ -127,6 +127,8 @@ def update_device_diagnostics(
         device.manufacturer = payload.manufacturer
     if payload.android_version:
         device.android_version = payload.android_version
+    if payload.sim_summary and payload.sim_summary not in ("permission_not_granted", "unavailable"):
+        device.device_name = payload.sim_summary.strip()[:160]
     device.last_seen_at = datetime.now(timezone.utc)
 
     if prev_gps is not False and payload.gps_enabled is False:
