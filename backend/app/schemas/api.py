@@ -47,6 +47,7 @@ class RefreshRequest(BaseModel):
 
 class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=20)
+    phone: Optional[str] = Field(default=None, max_length=32)
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)
@@ -66,6 +67,7 @@ class EmailOtpVerifyRequest(BaseModel):
     email: EmailStr
     otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     full_name: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=32)
     consent_accepted: bool = True
     consent_version: str = Field(default="1.0", max_length=32)
     device_fingerprint: Optional[str] = Field(default=None, max_length=128)
@@ -270,6 +272,7 @@ class LiveEmployeeSnapshot(BaseModel):
     user_id: str
     full_name: str
     email: str
+    phone: Optional[str] = None
     employee_code: Optional[str] = None
     department: Optional[str] = None
     is_active: bool

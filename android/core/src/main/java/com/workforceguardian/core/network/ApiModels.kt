@@ -29,6 +29,7 @@ data class RefreshRequest(
 
 data class GoogleAuthRequest(
     @SerializedName("id_token") val idToken: String,
+    val phone: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,
@@ -174,6 +175,7 @@ data class LiveEmployeeSnapshot(
     @SerializedName("user_id") val userId: String,
     @SerializedName("full_name") val fullName: String,
     val email: String,
+    val phone: String? = null,
     @SerializedName("employee_code") val employeeCode: String? = null,
     val department: String? = null,
     @SerializedName("is_active") val isActive: Boolean,
@@ -302,6 +304,7 @@ data class EmailOtpVerifyRequest(
     val email: String,
     val otp: String,
     @SerializedName("full_name") val fullName: String? = null,
+    val phone: String? = null,
     @SerializedName("consent_accepted") val consentAccepted: Boolean = true,
     @SerializedName("consent_version") val consentVersion: String = "1.0",
     @SerializedName("device_fingerprint") val deviceFingerprint: String? = null,

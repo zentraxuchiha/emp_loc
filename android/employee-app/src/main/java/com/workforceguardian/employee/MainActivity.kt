@@ -199,6 +199,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var consentChecked by remember { mutableStateOf(false) }
+    var mobileNumber by remember { mutableStateOf("") }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var showEmailOtp by remember { mutableStateOf(false) }
     var otpEmail by remember { mutableStateOf("") }
@@ -254,6 +255,18 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    OutlinedTextField(
+                        value = mobileNumber,
+                        onValueChange = { input ->
+                            mobileNumber = input.filter { it.isDigit() || it == '+' }.take(15)
+                            statusMessage = null
+                        },
+                        label = { Text("Mobile Number / মোবাইল নম্বর") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     // Consent placed prominently ABOVE Google Sign-In
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -324,6 +337,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                     val tokens = api.googleSignIn(
                                         GoogleAuthRequest(
                                             idToken = googleCred.idToken,
+                                            phone = mobileNumber.trim().ifBlank { null },
                                             consentAccepted = true,
                                             deviceFingerprint = fp,
                                             manufacturer = diag.manufacturer,
@@ -497,6 +511,7 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                                         email = otpEmail.trim(),
                                                         otp = otpCode.trim(),
                                                         fullName = otpFullName.trim().ifBlank { null },
+                                                        phone = mobileNumber.trim().ifBlank { null },
                                                         consentAccepted = true,
                                                         deviceFingerprint = fp,
                                                         manufacturer = diag.manufacturer,
@@ -1011,14 +1026,22 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Privacy & Transparency", style = MaterialTheme.typography.titleLarge)
+                Text("গোপনীয়তা ও স্বচ্ছতা", style = MaterialTheme.typography.titleMedium, color = Color(0xFF475569))
+                Spacer(Modifier.height(2.dp))
                 Text("• Tracking operates ONLY during an authorized active work shift that you explicitly start.")
+                Text("• শুধুমাত্র আপনি নিজে শিফট শুরু করার পর ডিউটি চলাকালীন লোকেশন ট্র্যাকিং চালু থাকে।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
                 Text("• A persistent visible notification remains shown while location tracking is active.")
+                Text("• লোকেশন ট্র্যাকিং চালু থাকাকালীন সবসময় একটি দৃশ্যমান বিজ্ঞপ্তি (নোটিফিকেশন) দেখানো হয়।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
                 Text("• KarmDrishti never collects camera, microphone, contacts, SMS, call logs, or personal files.")
+                Text("• KarmDrishti কখনোই আপনার ক্যামেরা, মাইক্রোফোন, কন্টাক্ট, SMS, কল লগ বা ব্যক্তিগত ফাইল সংগ্রহ করে না।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
                 Text("• All location history is retained until deleted by your organization administrator.")
+                Text("• আপনার প্রতিষ্ঠানের অ্যাডমিন ডিলিট না করা পর্যন্ত লোকেশন হিস্ট্রি সংরক্ষিত থাকে।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
                 Text("• Integrity warnings (mock location, root indicators, teleportation) are treated as security signals, not absolute proof.")
+                Text("• নিরাপত্তা সতর্কতাগুলি (মক লোকেশন ইত্যাদি) শুধুমাত্র সুরক্ষা সংকেত হিসেবে বিবেচিত হয়।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
                 Spacer(Modifier.height(8.dp))
-                Text("Support", style = MaterialTheme.typography.titleMedium)
+                Text("Support / সহায়তা", style = MaterialTheme.typography.titleMedium)
                 Text("Contact your organization administrator for shift adjustments, device replacement, or account issues.")
+                Text("শিফট পরিবর্তন, ফোন পরিবর্তন বা অ্যাকাউন্ট সমস্যার জন্য আপনার অ্যাডমিনের সাথে যোগাযোগ করুন।", style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
             }
         }
     }
@@ -1089,6 +1112,11 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 color = StatusRiskRed
                             )
                             Text(
+                                "শিফট শুরুর আগে নিচের অনুমতিগুলি চালু করুন:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF475569)
+                            )
+                            Text(
                                 "Complete every item below on your ${diagState.manufacturer} device before starting tracking:",
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1102,6 +1130,11 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     "${if (diagState.fineLocationGranted) "✓" else "✗"} Precise Location Permission",
                                     color = if (diagState.fineLocationGranted) StatusLiveGreen else StatusRiskRed,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "সঠিক লোকেশন অনুমতি চালু করুন (Precise Location)।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF475569)
                                 )
                                 if (!diagState.fineLocationGranted) {
                                     Button(
@@ -1129,6 +1162,11 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                         "In App Info → Permissions → Location → select 'Allow all the time' and keep 'Use precise location' ON.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    Text(
+                                        "অ্যাপ ইনফো → Permissions → Location → 'Allow all the time' নির্বাচন করুন এবং 'Use precise location' চালু রাখুন।",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF475569)
+                                    )
                                     Button(
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = { DeviceDiagnosticsHelper.openAppSettings(context) }
@@ -1139,6 +1177,11 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     "${if (diagState.gpsEnabled) "✓" else "✗"} GPS / Device Location ON",
                                     color = if (diagState.gpsEnabled) StatusLiveGreen else StatusRiskRed,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "ফোনের GPS / Location চালু রাখুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF475569)
                                 )
                                 if (!diagState.gpsEnabled) {
                                     Button(
@@ -1151,6 +1194,11 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     "${if (diagState.batteryOptimizationIgnored) "✓" else "✗"} Battery Optimization Disabled",
                                     color = if (diagState.batteryOptimizationIgnored) StatusLiveGreen else StatusRiskRed,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "ব্যাটারি অপ্টিমাইজেশন বন্ধ রাখুন (Unrestricted) যাতে অ্যাপ ব্যাকগ্রাউন্ডে বন্ধ না হয়।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF475569)
                                 )
                                 if (!diagState.batteryOptimizationIgnored) {
                                     Button(

@@ -339,6 +339,7 @@ def get_live_employees(admin: AuthContext = Depends(require_admin), db: Session 
                 user_id=emp.id,
                 full_name=emp.full_name,
                 email=emp.email,
+                phone=emp.phone,
                 employee_code=emp.employee_code,
                 department=emp.department,
                 is_active=emp.is_active,

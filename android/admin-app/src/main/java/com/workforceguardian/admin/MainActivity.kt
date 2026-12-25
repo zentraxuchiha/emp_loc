@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
@@ -513,6 +514,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                     Column(Modifier.weight(1f)) {
                                         Text(req.fullName, fontWeight = FontWeight.SemiBold)
                                         Text(req.email, style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF475569))
+                                        req.phone?.takeIf { it.isNotBlank() }?.let {
+                                            Text("Mobile: $it", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color(0xFF0F172A))
+                                        }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TextButton(onClick = { confirmAction = req to false }) {
@@ -1032,6 +1036,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             ) {
                 Text(emp.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Status: ${emp.trackingStatus.uppercase()} • Shift: ${emp.shiftId ?: "Off Shift"}")
+                Text("Phone: ${emp.phone?.takeIf { it.isNotBlank() } ?: "Not provided"}")
                 Text("Location: ${emp.latitude?.let { "%.5f".format(it) } ?: "N/A"}, ${emp.longitude?.let { "%.5f".format(it) } ?: "N/A"}")
                 Text("Accuracy: ${emp.accuracyMeters?.let { "±${it.toInt()} m" } ?: "N/A"}")
                 Text("Battery: ${emp.batteryPercent ?: "?"}% ${if (emp.isCharging == true) "(Charging)" else ""}")
@@ -1056,6 +1061,20 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     Text("${pt.recordedAt.take(19)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(8.dp))
+                if (!emp.phone.isNullOrBlank()) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
+                        onClick = {
+                            val dialIntent = Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:${emp.phone}"))
+                            runCatching { context.startActivity(dialIntent) }
+                                .onFailure { Toast.makeText(context, "Unable to open dialer", Toast.LENGTH_SHORT).show() }
+                        }
+                    ) {
+                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                        Text("Call ${emp.phone}")
+                    }
+                }
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -1289,6 +1308,7 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                 Toast.makeText(context, "Updated ${updated.fullName}", Toast.LENGTH_SHORT).show()
                                 selectedEmployee = selectedEmployee?.copy(
                                     fullName = updated.fullName,
+                                    phone = updated.phone,
                                     employeeCode = updated.employeeCode,
                                     department = updated.department
                                 )
