@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.util.LruCache
 import android.widget.RemoteViews
 import com.workforceguardian.admin.MainActivity
 import com.workforceguardian.admin.R
@@ -22,7 +23,12 @@ import com.workforceguardian.core.network.TokenStore
 import com.workforceguardian.core.network.WorkforceApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -43,40 +49,43 @@ class AdminDashboardWidget : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        val appCtx = context.applicationContext
+        // Immediately finish broadcast on timeout so Android never raises an ANR dialog.
+        workerScope.launch {
             try {
-                fetchAndRender(context, appWidgetManager, appWidgetIds)
+                withTimeoutOrNull(7_000L) {
+                    fetchAndRender(appCtx, appWidgetManager, appWidgetIds, reuseCachedData = false)
+                }
             } finally {
-                pending.finish()
+                runCatching { pending.finish() }
             }
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        val shouldUpdate = when (intent.action) {
-            ACTION_REFRESH -> true
-            ACTION_ZOOM_IN -> {
-                setZoom(context, getZoom(context) + 1)
-                true
-            }
-            ACTION_ZOOM_OUT -> {
-                setZoom(context, getZoom(context) - 1)
-                true
-            }
-            else -> false
+        val isZoom = intent.action == ACTION_ZOOM_IN || intent.action == ACTION_ZOOM_OUT
+        val isRefresh = intent.action == ACTION_REFRESH
+        if (!isZoom && !isRefresh) return
+
+        val appCtx = context.applicationContext
+        if (intent.action == ACTION_ZOOM_IN) {
+            setZoom(appCtx, getZoom(appCtx) + 1)
+        } else if (intent.action == ACTION_ZOOM_OUT) {
+            setZoom(appCtx, getZoom(appCtx) - 1)
         }
-        if (shouldUpdate) {
-            val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, AdminDashboardWidget::class.java))
-            if (ids.isEmpty()) return
-            val pending = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    fetchAndRender(context, mgr, ids)
-                } finally {
-                    pending.finish()
-                }
+
+        val mgr = AppWidgetManager.getInstance(appCtx)
+        val ids = mgr.getAppWidgetIds(ComponentName(appCtx, AdminDashboardWidget::class.java))
+        if (ids.isEmpty()) return
+
+        // Release the BroadcastReceiver immediately so rapid zoom/refresh taps can never ANR.
+        val pending = goAsync()
+        runCatching { pending.finish() }
+
+        workerScope.launch {
+            withTimeoutOrNull(9_000L) {
+                fetchAndRender(appCtx, mgr, ids, reuseCachedData = isZoom)
             }
         }
     }
@@ -85,6 +94,7 @@ class AdminDashboardWidget : AppWidgetProvider() {
         const val ACTION_REFRESH = "com.workforceguardian.admin.widget.ACTION_REFRESH"
         const val ACTION_ZOOM_IN = "com.workforceguardian.admin.widget.ACTION_ZOOM_IN"
         const val ACTION_ZOOM_OUT = "com.workforceguardian.admin.widget.ACTION_ZOOM_OUT"
+
         private const val WIDGET_PREFS = "karmdrishti_admin_widget_prefs"
         private const val KEY_ZOOM = "map_zoom"
         private const val MAP_W = 640
@@ -92,6 +102,14 @@ class AdminDashboardWidget : AppWidgetProvider() {
         private const val DEFAULT_ZOOM = 16
         private const val MIN_ZOOM = 12
         private const val MAX_ZOOM = 18
+
+        private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val tileCache = LruCache<String, Bitmap>(48)
+
+        @Volatile private var cachedStats: DashboardStatsResponse? = null
+        @Volatile private var cachedEmployees: List<LiveEmployeeSnapshot> = emptyList()
+        @Volatile private var cachedGeofences: List<GeofenceResponse> = emptyList()
+        @Volatile private var lastPushedSignature: String = ""
 
         private fun getZoom(context: Context): Int =
             context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
@@ -138,15 +156,22 @@ class AdminDashboardWidget : AppWidgetProvider() {
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
         fun pushStats(context: Context, stats: DashboardStatsResponse) {
-            val mgr = AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(ComponentName(context, AdminDashboardWidget::class.java))
-            if (ids.isEmpty()) return
-            val views = RemoteViews(context.packageName, R.layout.widget_admin_dashboard)
-            views.setTextViewText(R.id.widget_tracking, stats.currentlyTracking.toString())
-            views.setTextViewText(R.id.widget_stale, stats.staleTracking.toString())
-            views.setTextViewText(R.id.widget_alerts, stats.openAlerts.toString())
-            views.setTextViewText(R.id.widget_updated, timeLabel())
-            ids.forEach { mgr.partiallyUpdateAppWidget(it, views) }
+            cachedStats = stats
+            val sig = "${stats.currentlyTracking}:${stats.staleTracking}:${stats.openAlerts}"
+            if (sig == lastPushedSignature) return
+            lastPushedSignature = sig
+            val appCtx = context.applicationContext
+            workerScope.launch {
+                val mgr = AppWidgetManager.getInstance(appCtx)
+                val ids = mgr.getAppWidgetIds(ComponentName(appCtx, AdminDashboardWidget::class.java))
+                if (ids.isEmpty()) return@launch
+                val views = RemoteViews(appCtx.packageName, R.layout.widget_admin_dashboard)
+                views.setTextViewText(R.id.widget_tracking, stats.currentlyTracking.toString())
+                views.setTextViewText(R.id.widget_stale, stats.staleTracking.toString())
+                views.setTextViewText(R.id.widget_alerts, stats.openAlerts.toString())
+                views.setTextViewText(R.id.widget_updated, timeLabel())
+                ids.forEach { mgr.partiallyUpdateAppWidget(it, views) }
+            }
         }
 
         private fun latLonToWorldPx(lat: Double, lon: Double, zoom: Int): Pair<Double, Double> {
@@ -158,22 +183,26 @@ class AdminDashboardWidget : AppWidgetProvider() {
         }
 
         private fun fetchTile(z: Int, x: Int, y: Int): Bitmap? {
+            val key = "$z/$x/$y"
+            tileCache.get(key)?.let { return it }
             return runCatching {
                 val url = URL("https://tile.openstreetmap.org/$z/$x/$y.png")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 6000
+                    connectTimeout = 2_500
+                    readTimeout = 3_000
                     setRequestProperty("User-Agent", "KarmDrishtiAdminWidget/1.0")
                 }
-                conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }
+                conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }?.also {
+                    tileCache.put(key, it)
+                }
             }.getOrNull()
         }
 
-        private fun renderMapBitmap(
+        private suspend fun renderMapBitmap(
             employees: List<LiveEmployeeSnapshot>,
             geofences: List<GeofenceResponse>,
             zoom: Int
-        ): Bitmap {
+        ): Bitmap = coroutineScope {
             val bmp = Bitmap.createBitmap(MAP_W, MAP_H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             canvas.drawColor(Color.parseColor("#E2E8F0"))
@@ -195,20 +224,23 @@ class AdminDashboardWidget : AppWidgetProvider() {
             val maxTileY = floor((topLeftY + MAP_H) / 256.0).toInt()
 
             val tileCount = 1 shl zoom
+            val jobs = mutableListOf<kotlinx.coroutines.Deferred<Triple<Int, Int, Bitmap?>>>()
             for (tx in minTileX..maxTileX) {
                 for (ty in minTileY..maxTileY) {
                     if (ty < 0 || ty >= tileCount) continue
                     val wrappedX = ((tx % tileCount) + tileCount) % tileCount
-                    val tileBmp = fetchTile(zoom, wrappedX, ty) ?: continue
-                    val drawX = (tx * 256.0 - topLeftX).toFloat()
-                    val drawY = (ty * 256.0 - topLeftY).toFloat()
-                    canvas.drawBitmap(tileBmp, drawX, drawY, null)
+                    jobs.add(async(Dispatchers.IO) { Triple(tx, ty, fetchTile(zoom, wrappedX, ty)) })
                 }
+            }
+            for ((tx, ty, tileBmp) in jobs.awaitAll()) {
+                if (tileBmp == null) continue
+                val drawX = (tx * 256.0 - topLeftX).toFloat()
+                val drawY = (ty * 256.0 - topLeftY).toFloat()
+                canvas.drawBitmap(tileBmp, drawX, drawY, null)
             }
 
             val metersPerPx = 156543.03392 * cos(centerLat * PI / 180.0) / 2.0.pow(zoom)
 
-            // Draw geofence circles (Primary Red, Secondary Black)
             for (fence in geofences) {
                 val fLat = fence.centerLat ?: continue
                 val fLon = fence.centerLon ?: continue
@@ -231,13 +263,12 @@ class AdminDashboardWidget : AppWidgetProvider() {
                 val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = strokeCol
                     style = Paint.Style.STROKE
-                    strokeWidth = 2.5f
+                    strokeWidth = 2.0f
                 }
                 canvas.drawCircle(cx, cy, rPx, fillPaint)
                 canvas.drawCircle(cx, cy, rPx, strokePaint)
             }
 
-            // Draw active employee markers
             val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.FILL
@@ -266,21 +297,20 @@ class AdminDashboardWidget : AppWidgetProvider() {
                 canvas.drawCircle(cx, cy, 8f, dotPaint)
             }
 
-            // Subtle rounded inner frame border
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(60, 15, 23, 42)
                 style = Paint.Style.STROKE
                 strokeWidth = 2f
             }
             canvas.drawRect(RectF(1f, 1f, MAP_W - 1f, MAP_H - 1f), borderPaint)
-
-            return bmp
+            bmp
         }
 
         private suspend fun fetchAndRender(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
+            appWidgetIds: IntArray,
+            reuseCachedData: Boolean
         ) {
             val tokenStore = TokenStore(context)
             val views = baseViews(context)
@@ -295,10 +325,28 @@ class AdminDashboardWidget : AppWidgetProvider() {
             }
 
             runCatching {
-                val api = WorkforceApi.create(tokenStore)
-                val stats = api.getDashboard()
-                val employees = runCatching { api.getLiveEmployees() }.getOrDefault(emptyList())
-                val geofences = runCatching { api.listGeofences() }.getOrDefault(emptyList())
+                val stats: DashboardStatsResponse
+                val employees: List<LiveEmployeeSnapshot>
+                val geofences: List<GeofenceResponse>
+
+                if (reuseCachedData && cachedStats != null) {
+                    stats = cachedStats!!
+                    employees = cachedEmployees
+                    geofences = cachedGeofences
+                } else {
+                    val api = WorkforceApi.create(tokenStore)
+                    coroutineScope {
+                        val sJob = async { api.getDashboard() }
+                        val eJob = async { runCatching { api.getLiveEmployees() }.getOrDefault(cachedEmployees) }
+                        val gJob = async { runCatching { api.listGeofences() }.getOrDefault(cachedGeofences) }
+                        stats = sJob.await()
+                        employees = eJob.await()
+                        geofences = gJob.await()
+                    }
+                    cachedStats = stats
+                    cachedEmployees = employees
+                    cachedGeofences = geofences
+                }
                 Triple(stats, employees, geofences)
             }.onSuccess { (stats, employees, geofences) ->
                 views.setTextViewText(R.id.widget_tracking, stats.currentlyTracking.toString())
