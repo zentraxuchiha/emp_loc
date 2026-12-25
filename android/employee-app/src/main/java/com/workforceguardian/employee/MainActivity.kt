@@ -901,10 +901,15 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = { DeviceDiagnosticsHelper.requestIgnoreBatteryOptimization(context) }
                                     ) { Text("Disable Battery Optimization") }
-                                    Text(
-                                        guidance.summary,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "${guidance.brandFamily} tips:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                guidance.steps.forEachIndexed { idx, step ->
+                                    Text("${idx + 1}. $step", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                             OutlinedButton(

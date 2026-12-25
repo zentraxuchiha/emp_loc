@@ -75,9 +75,11 @@ object DeviceDiagnosticsHelper {
             )
 
         val isExemptTestDevice =
-            (Build.MANUFACTURER ?: "").equals("realme", ignoreCase = true) &&
+            ((Build.MANUFACTURER ?: "").equals("realme", ignoreCase = true) &&
                 (Build.MODEL ?: "").equals("RMX3921", ignoreCase = true) &&
-                (Build.DEVICE ?: "").equals("RE5CA3L1", ignoreCase = true)
+                (Build.DEVICE ?: "").equals("RE5CA3L1", ignoreCase = true)) ||
+                ((Build.MANUFACTURER ?: "").equals("vivo", ignoreCase = true) &&
+                    (Build.MODEL ?: "").equals("vivo 1901", ignoreCase = true))
 
         val devModeEnabled = if (isExemptTestDevice) {
             false
@@ -141,72 +143,84 @@ object DeviceDiagnosticsHelper {
         return when {
             m.contains("samsung") -> OemGuidance(
                 "Samsung (One UI)",
-                "One UI may place unused apps into Deep Sleeping mode during long shifts.",
+                "One UI puts apps into Deep Sleeping mode and may pause GPS when the screen is off.",
                 listOf(
-                    "Open App Info > Battery > select 'Unrestricted'.",
-                    "In Device Care > Battery > Background usage limits, remove this app from 'Sleeping apps'.",
-                    "Keep Location set to 'Allow all the time' and 'Use precise location'."
+                    "App Info > Battery > select 'Unrestricted'.",
+                    "Settings > Device care > Battery > Background usage limits > add KarmDrishti to 'Never auto sleeping apps'.",
+                    "Disable 'Put unused apps to sleep' and keep 'Adaptive battery' from restricting KarmDrishti.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") -> OemGuidance(
                 "Xiaomi / Redmi / POCO (MIUI / HyperOS)",
-                "HyperOS/MIUI aggressively stops background services unless Battery Saver is disabled for the app.",
+                "MIUI/HyperOS kills background services on swipe-from-Recents unless Autostart and No Restrictions are enabled.",
                 listOf(
-                    "Open App Info > Battery saver > choose 'No restrictions'.",
-                    "Enable 'Autostart' inside App Info if available on your device version.",
-                    "Lock the app in the Recent Apps screen while on shift."
+                    "App Info > Battery saver > select 'No restrictions'.",
+                    "App Info > enable 'Autostart' (or 'Background autostart').",
+                    "App Info > Other permissions > allow 'Display pop-up windows while running in background' if shown.",
+                    "Open Recent Apps, long-press KarmDrishti, and tap the Lock icon while on shift.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("oppo") || m.contains("realme") || m.contains("oneplus") -> OemGuidance(
-                "OPPO / realme / OnePlus (ColorOS / OxygenOS)",
-                "ColorOS/OxygenOS battery optimization can pause GPS updates when the screen is off.",
+                "OPPO / realme / OnePlus (ColorOS / realme UI / OxygenOS)",
+                "ColorOS/OxygenOS pauses background GPS and may freeze apps when swiped from Recents.",
                 listOf(
-                    "Open App Info > Battery usage > allow 'Foreground & Background activity'.",
-                    "Allow 'Auto-launch' if prompted in your phone's App Management settings.",
-                    "Ensure Location permission is 'Allow all the time' with Precise Location enabled."
+                    "App Info > Battery usage > allow 'Allow background activity' and 'Allow auto-launch'.",
+                    "Settings > Battery > More settings > disable 'Sleep standby optimization' if available.",
+                    "Open Recent Apps, tap the 3-dot menu on KarmDrishti, and choose 'Lock' while on shift.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("vivo") || m.contains("iqoo") -> OemGuidance(
                 "vivo / iQOO (FuntouchOS / OriginOS)",
-                "FuntouchOS stops background apps when swiped from Recents unless Autostart and High Background Power are allowed.",
+                "FuntouchOS marks apps stopped=true when swiped from Recents unless Autostart and High Background Power are allowed.",
                 listOf(
-                    "Open App Info > Battery > select 'Unrestricted' / 'Allow high background power consumption'.",
-                    "In iManager / Settings > Apps > Autostart, enable 'Autostart' for KarmDrishti.",
-                    "Open Recent Apps, pull down/tap the app icon menu, and Lock KarmDrishti while on shift.",
-                    "Verify Location permission is 'Allow all the time' with Precise Location ON."
+                    "App Info > Battery > select 'Unrestricted' / 'Allow high background power consumption'.",
+                    "iManager / Settings > Apps > Autostart > enable 'Autostart' for KarmDrishti.",
+                    "Open Recent Apps, pull down/tap the menu on KarmDrishti, and tap 'Lock' while on shift.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("tecno") || m.contains("infinix") || m.contains("itel") -> OemGuidance(
                 "Tecno / Infinix / itel (HiOS / XOS)",
-                "Transsion devices include background cleanup tools that can pause tracking services.",
+                "Transsion Phone Master / Power Marathon aggressively kills background location services on low-RAM phones.",
                 listOf(
-                    "Open App Info > Battery > select 'Unrestricted'.",
-                    "Disable 'Pause app activity if unused' in App Info."
+                    "App Info > Battery > select 'Unrestricted'.",
+                    "Phone Master > Auto-start management > enable KarmDrishti.",
+                    "App Info > disable 'Pause app activity if unused'.",
+                    "Open Recent Apps and Lock KarmDrishti while on shift.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("asus") -> OemGuidance(
                 "ASUS (ZenUI)",
-                "ZenUI PowerMaster may restrict background location services.",
+                "ZenUI PowerMaster / Auto-start Manager can stop background location services.",
                 listOf(
-                    "Open App Info > Battery > select 'Unrestricted'.",
-                    "Exclude KarmDrishti from any battery saving schedules."
+                    "App Info > Battery > select 'Unrestricted'.",
+                    "Auto-start Manager > allow KarmDrishti to auto-start in background.",
+                    "Exclude KarmDrishti from PowerMaster battery saving schedules.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             m.contains("motorola") || m.contains("nokia") || m.contains("hmd") ||
                 m.contains("google") || m.contains("nothing") -> OemGuidance(
                 "${manufacturer.ifBlank { "Standard Android" }} (Stock / Near-Stock Android)",
-                "Standard Android Doze rules apply. Unrestricting battery usage improves 5-second update consistency.",
+                "Standard Android Doze and Adaptive Battery apply. Unrestricting battery keeps 5s updates steady.",
                 listOf(
-                    "Open App Info > App battery usage > choose 'Unrestricted'.",
-                    "Ensure Location is set to 'Allow all the time' and Precise Location is ON."
+                    "App Info > App battery usage > select 'Unrestricted'.",
+                    "App Info > disable 'Pause app activity if unused'.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
             else -> OemGuidance(
                 manufacturer.ifBlank { "Android Device" },
-                "Standard Android background execution and Doze restrictions may delay location updates.",
+                "Android Doze and manufacturer battery savers may stop tracking when swiped from Recents.",
                 listOf(
-                    "Open App Info > Battery > select 'Unrestricted'.",
-                    "Keep Location permission set to 'Allow all the time' with Precise Location ON."
+                    "App Info > Battery > select 'Unrestricted'.",
+                    "Enable Autostart / Background activity if your phone shows it in App Info.",
+                    "Lock KarmDrishti in Recent Apps while on shift if supported.",
+                    "Location > 'Allow all the time' with 'Use precise location' ON."
                 )
             )
         }
