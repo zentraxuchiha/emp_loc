@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -50,11 +52,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -231,6 +235,7 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var isSigningIn by remember { mutableStateOf(false) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("KarmDrishti — Admin") }) }) { padding ->
         Column(
@@ -245,6 +250,7 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Admin Email") },
+                enabled = !isSigningIn,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -252,15 +258,19 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Password") },
+                enabled = !isSigningIn,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
             error?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                enabled = !isSigningIn && email.isNotBlank() && password.isNotEmpty(),
                 onClick = {
+                    if (isSigningIn) return@Button
                     scope.launch {
+                        isSigningIn = true
                         error = null
                         runCatching {
                             val api = WorkforceApi.create(tokenStore)
@@ -287,9 +297,22 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
                                     err.message ?: "Login failed"
                                 }
                             }
+                        isSigningIn = false
                     }
                 }
-            ) { Text("Sign In") }
+            ) {
+                if (isSigningIn) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = androidx.compose.ui.graphics.Color.White
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Signing in...")
+                } else {
+                    Text("Sign In")
+                }
+            }
         }
     }
 }
@@ -472,7 +495,13 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
             TopAppBar(
                 title = { Text(if (tab == 0) "Admin" else "KarmDrishti Admin") },
                 actions = {
-                    IconButton(onClick = { refreshAll() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                    IconButton(enabled = !isRefreshing, onClick = { refreshAll() }) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                        }
+                    }
                     TextButton(onClick = onLogout) { Text("Sign Out") }
                 }
             )
@@ -496,6 +525,9 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("Workforce Overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                if (isRefreshing && stats == null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 if (pendingEmployees.isNotEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -804,17 +836,16 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TextButton(onClick = {
-                                                scope.launch {
-                                                    runCatching { api.revokeEmployee(rev.id) }
-                                                        .onSuccess {
-                                                            Toast.makeText(context, "${rev.fullName} deleted", Toast.LENGTH_SHORT).show()
-                                                            revokedEmployees = revokedEmployees.filterNot { it.id == rev.id }
-                                                            refreshAll()
-                                                        }
-                                                        .onFailure { err ->
-                                                            Toast.makeText(context, "Delete failed: ${err.message}", Toast.LENGTH_SHORT).show()
-                                                        }
-                                                }
+                                                confirmDeleteEmployee = LiveEmployeeSnapshot(
+                                                    userId = rev.id,
+                                                    fullName = rev.fullName,
+                                                    email = rev.email,
+                                                    phone = rev.phone,
+                                                    employeeCode = rev.employeeCode,
+                                                    department = rev.department,
+                                                    isActive = false,
+                                                    trackingStatus = "offline"
+                                                )
                                             }) { Text("Delete", color = StatusRiskRed) }
                                             Button(
                                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusLiveGreen),
@@ -1193,11 +1224,11 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         editingEmployee = emp
-                        editingEmployeePhone = ""
+                        editingEmployeePhone = emp.phone.orEmpty()
                         scope.launch {
                             runCatching { api.listEmployees() }.onSuccess { list ->
                                 list.firstOrNull { it.id == emp.userId }?.phone?.let { p ->
-                                    if (editingEmployee?.userId == emp.userId) {
+                                    if (editingEmployee?.userId == emp.userId && editingEmployeePhone.isBlank()) {
                                         editingEmployeePhone = p
                                     }
                                 }
@@ -1346,7 +1377,15 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             saving = false
                         }
                     }
-                ) { Text(if (saving) "Creating..." else "Create") }
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Creating...")
+                    } else {
+                        Text("Create")
+                    }
+                }
             },
             dismissButton = {
                 TextButton(
@@ -1437,7 +1476,15 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             saving = false
                         }
                     }
-                ) { Text(if (saving) "Saving..." else "Save") }
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = androidx.compose.ui.graphics.Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Saving...")
+                    } else {
+                        Text("Save")
+                    }
+                }
             },
             dismissButton = {
                 TextButton(enabled = !saving, onClick = { editingEmployee = null }) { Text("Cancel") }

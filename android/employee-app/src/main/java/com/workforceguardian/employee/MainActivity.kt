@@ -492,7 +492,13 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                         }
                                     }
                                 ) {
-                                    Text(if (isOtpLoading) "Sending code..." else "Send Verification Code")
+                                    if (isOtpLoading) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Sending code...")
+                                    } else {
+                                        Text("Send Verification Code")
+                                    }
                                 }
                             } else {
                                 OutlinedTextField(
@@ -552,7 +558,13 @@ private fun AuthScreen(tokenStore: TokenStore, onAuthenticated: () -> Unit) {
                                         }
                                     }
                                 ) {
-                                    Text(if (isOtpLoading) "Verifying..." else "Verify & Sign In")
+                                    if (isOtpLoading) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Verifying...")
+                                    } else {
+                                        Text("Verify & Sign In")
+                                    }
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -637,6 +649,8 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var simAlertReported by remember { mutableStateOf(false) }
     var confirmSelfDelete by remember { mutableStateOf(false) }
     var isDeletingAccount by remember { mutableStateOf(false) }
+    var isStartingShift by remember { mutableStateOf(false) }
+    var isEndingShift by remember { mutableStateOf(false) }
 
     fun evaluateSimIntegrity(bindIfEmpty: Boolean): Boolean {
         val sim = SimBindingHelper.read(context)
@@ -910,6 +924,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 actions = {
                     TextButton(onClick = {
                         LocationTrackingService.stop(context)
+                        // Clear SIM binding on explicit sign-out so another employee signing in
+                        // on the same device is not falsely blocked by the previous user's SIM.
+                        tokenStore.boundSimSignature = null
+                        tokenStore.boundSimSummary = null
                         onLogout()
                     }) { Text("Sign Out") }
                 }
@@ -982,9 +1000,10 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 statusBanner?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
 
                 Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = activeShiftId == null,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    enabled = activeShiftId == null && !isStartingShift,
                     onClick = {
+                        if (isStartingShift) return@Button
                         val diagCheck = DeviceDiagnosticsHelper.collect(context)
                         diagState = diagCheck
                         if (diagCheck.developerOptionsEnabled) {
@@ -1005,6 +1024,7 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
 
                         scope.launch {
+                            isStartingShift = true
                             runCatching {
                                 val api = WorkforceApi.create(tokenStore)
                                 api.startShift(ShiftStartRequest(deviceId = tokenStore.deviceId))
@@ -1016,18 +1036,27 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             }.onFailure { err ->
                                 statusBanner = "Could not start shift: ${err.message}"
                             }
+                            isStartingShift = false
                         }
                     }
                 ) {
-                    Text(if (allShiftRequirementsMet) "Start Shift & Enable Tracking" else "Complete Setup to Start Shift")
+                    if (isStartingShift) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Starting shift...")
+                    } else {
+                        Text(if (allShiftRequirementsMet) "Start Shift & Enable Tracking" else "Complete Setup to Start Shift")
+                    }
                 }
 
                 Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = activeShiftId != null,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    enabled = activeShiftId != null && !isEndingShift,
                     colors = ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
                     onClick = {
+                        if (isEndingShift) return@Button
                         scope.launch {
+                            isEndingShift = true
                             runCatching {
                                 val api = WorkforceApi.create(tokenStore)
                                 api.endShift(ShiftEndRequest())
@@ -1039,10 +1068,17 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             }.onFailure { err ->
                                 statusBanner = "Could not end shift: ${err.message}"
                             }
+                            isEndingShift = false
                         }
                     }
                 ) {
-                    Text("End Shift & Stop Tracking")
+                    if (isEndingShift) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ending shift...")
+                    } else {
+                        Text("End Shift & Stop Tracking")
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(

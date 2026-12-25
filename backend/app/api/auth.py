@@ -467,6 +467,10 @@ def request_email_otp(payload: EmailOtpRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are revoked")
 
     now = datetime.now(timezone.utc)
+    # Prune expired OTP entries to keep in-memory store bounded under spam.
+    expired_keys = [k for k, v in _OTP_STORE.items() if v["expires_at"] < now]
+    for k in expired_keys:
+        _OTP_STORE.pop(k, None)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _send_otp_email(email, code)
     _OTP_STORE[email] = {
