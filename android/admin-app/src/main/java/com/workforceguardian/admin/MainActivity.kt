@@ -1,18 +1,29 @@
 package com.workforceguardian.admin
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +36,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Notifications
@@ -37,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +84,7 @@ import com.workforceguardian.core.network.AuditLogResponse
 import com.workforceguardian.core.network.CreateInvitationRequest
 import com.workforceguardian.core.network.DashboardStatsResponse
 import com.workforceguardian.core.network.DeviceRevokeRequest
+import com.workforceguardian.core.network.EmployeeUpdateRequest
 import com.workforceguardian.core.network.GeofenceCreateRequest
 import com.workforceguardian.core.network.GeofenceResponse
 import com.workforceguardian.core.network.IntegrityEventResponse
@@ -269,6 +284,84 @@ private fun AdminLoginScreen(tokenStore: TokenStore, onLogin: () -> Unit) {
     }
 }
 
+private const val ADMIN_ALERT_CHANNEL_ID = "karmdrishti_admin_alerts"
+private const val ADMIN_ALERT_PREFS = "karmdrishti_admin_alert_prefs"
+private const val KEY_SEEN_ALERT_IDS = "seen_alert_ids"
+private const val KEY_ALERTS_INITIALIZED = "alerts_initialized"
+
+private fun ensureAdminAlertChannel(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            ADMIN_ALERT_CHANNEL_ID,
+            "KarmDrishti Admin Alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alerts for signal lost, GPS disabled, permission revoked, mock location, geofence, and low battery."
+            enableVibration(true)
+        }
+        nm.createNotificationChannel(channel)
+    }
+}
+
+private fun notifyNewOpenAlerts(context: Context, fetchedAlerts: List<AlertResponse>) {
+    val prefs = context.getSharedPreferences(ADMIN_ALERT_PREFS, Context.MODE_PRIVATE)
+    val openAlerts = fetchedAlerts.filter { it.status == "open" }
+    val seen = prefs.getStringSet(KEY_SEEN_ALERT_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+    val initialized = prefs.getBoolean(KEY_ALERTS_INITIALIZED, false)
+
+    if (!initialized) {
+        // Seed existing open alerts once so first launch does not spam old alerts.
+        seen.addAll(openAlerts.map { it.id })
+        prefs.edit()
+            .putStringSet(KEY_SEEN_ALERT_IDS, seen)
+            .putBoolean(KEY_ALERTS_INITIALIZED, true)
+            .apply()
+        return
+    }
+
+    val newAlerts = openAlerts.filter { it.id !in seen }
+    if (newAlerts.isEmpty()) return
+
+    seen.addAll(newAlerts.map { it.id })
+    // Keep set bounded to avoid unbounded SharedPreferences growth.
+    val trimmed = if (seen.size > 300) seen.toList().takeLast(300).toSet() else seen
+    prefs.edit().putStringSet(KEY_SEEN_ALERT_IDS, trimmed).apply()
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+        return
+    }
+
+    val tapIntent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val pendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        tapIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val nm = NotificationManagerCompat.from(context)
+    newAlerts.take(5).forEach { alert ->
+        val notif = NotificationCompat.Builder(context, ADMIN_ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(alert.title)
+            .setContentText(alert.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.message))
+            .setPriority(
+                if (alert.severity == "critical") NotificationCompat.PRIORITY_MAX
+                else NotificationCompat.PRIORITY_HIGH
+            )
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        runCatching { nm.notify(alert.id.hashCode(), notif) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
@@ -289,9 +382,27 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
     var search by remember { mutableStateOf("") }
     var filterStatus by remember { mutableStateOf("all") }
     var showInviteDialog by remember { mutableStateOf(false) }
+    var pickGeofenceMode by remember { mutableStateOf(false) }
+    var pickedGeofenceLatLon by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var showCreateGeofenceDialog by remember { mutableStateOf(false) }
+    var editingEmployee by remember { mutableStateOf<LiveEmployeeSnapshot?>(null) }
+    var editingEmployeePhone by remember { mutableStateOf("") }
     var loadError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        ensureAdminAlertChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     fun refreshAll() {
         if (isRefreshing) return
@@ -312,7 +423,12 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     }
                     val eJob = async { runCatching { api.getLiveEmployees() }.onSuccess { employees = it } }
                     val gJob = async { runCatching { api.listGeofences() }.onSuccess { geofences = it } }
-                    val aJob = async { runCatching { api.listAlerts() }.onSuccess { alerts = it } }
+                    val aJob = async {
+                        runCatching { api.listAlerts() }.onSuccess {
+                            alerts = it
+                            notifyNewOpenAlerts(context, it)
+                        }
+                    }
                     val lJob = async { runCatching { api.listAuditLogs() }.onSuccess { auditLogs = it } }
                     val iJob = async { runCatching { api.listIntegrityEvents() }.onSuccess { integrityEvents = it } }
                     awaitAll(dJob, eJob, gJob, aJob, lJob, iJob)
@@ -441,11 +557,18 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 }
             }
 
-            1 -> Column(Modifier.fillMaxSize().padding(padding)) {
+            1 -> Box(Modifier.fillMaxSize().padding(padding)) {
                 WorkforceMapLibreView(
                     employees = employees,
                     geofences = geofences,
                     routeHistory = selectedHistory,
+                    pickGeofenceMode = pickGeofenceMode,
+                    pickedLocation = pickedGeofenceLatLon,
+                    onMapTap = { lat, lon ->
+                        pickedGeofenceLatLon = lat to lon
+                        pickGeofenceMode = false
+                        showCreateGeofenceDialog = true
+                    },
                     onEmployeeClick = { emp ->
                         selectedEmployee = emp
                         scope.launch {
@@ -457,6 +580,40 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                         }
                     },
                     modifier = Modifier.fillMaxSize()
+                )
+                if (pickGeofenceMode) {
+                    Card(
+                        modifier = Modifier
+                            .align(androidx.compose.ui.Alignment.TopCenter)
+                            .padding(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF1E293B))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Tap anywhere on the map to place geofence",
+                                color = androidx.compose.ui.graphics.Color.White,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { pickGeofenceMode = false }) {
+                                Text("Cancel", color = androidx.compose.ui.graphics.Color(0xFFFCA5A5))
+                            }
+                        }
+                    }
+                }
+                ExtendedFloatingActionButton(
+                    modifier = Modifier
+                        .align(androidx.compose.ui.Alignment.BottomEnd)
+                        .padding(16.dp),
+                    onClick = {
+                        pickedGeofenceLatLon = null
+                        pickGeofenceMode = !pickGeofenceMode
+                    },
+                    icon = { Icon(Icons.Default.AddLocationAlt, contentDescription = null) },
+                    text = { Text(if (pickGeofenceMode) "Cancel" else "+ Geofence") }
                 )
             }
 
@@ -775,6 +932,25 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                     Text("${pt.recordedAt.take(19)} • ${"%.5f".format(pt.latitude)}, ${"%.5f".format(pt.longitude)} (±${pt.accuracyMeters.toInt()}m)", style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        editingEmployee = emp
+                        editingEmployeePhone = ""
+                        scope.launch {
+                            runCatching { api.listEmployees() }.onSuccess { list ->
+                                list.firstOrNull { it.id == emp.userId }?.phone?.let { p ->
+                                    if (editingEmployee?.userId == emp.userId) {
+                                        editingEmployeePhone = p
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                    Text("Edit Employee")
+                }
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusRiskRed),
@@ -797,6 +973,170 @@ private fun AdminMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showCreateGeofenceDialog && pickedGeofenceLatLon != null) {
+        val (lat, lon) = pickedGeofenceLatLon!!
+        var fenceName by remember(lat, lon) { mutableStateOf("Zone ${geofences.size + 1}") }
+        var radiusMeters by remember(lat, lon) { mutableStateOf(300f) }
+        var saving by remember { mutableStateOf(false) }
+        var geoError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!saving) {
+                    showCreateGeofenceDialog = false
+                    pickedGeofenceLatLon = null
+                }
+            },
+            title = { Text("Create Geofence") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Center: ${"%.5f".format(lat)}, ${"%.5f".format(lon)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = fenceName,
+                        onValueChange = { fenceName = it },
+                        label = { Text("Geofence Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Radius: ${radiusMeters.toInt()} m", fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = radiusMeters,
+                        onValueChange = { radiusMeters = it },
+                        valueRange = 100f..2000f
+                    )
+                    geoError?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !saving && fenceName.isNotBlank(),
+                    onClick = {
+                        saving = true
+                        geoError = null
+                        scope.launch {
+                            runCatching {
+                                api.createGeofence(
+                                    GeofenceCreateRequest(
+                                        name = fenceName.trim(),
+                                        fenceType = "circle",
+                                        centerLat = lat,
+                                        centerLon = lon,
+                                        radiusMeters = radiusMeters.toDouble()
+                                    )
+                                )
+                            }.onSuccess {
+                                Toast.makeText(context, "Geofence '${it.name}' created", Toast.LENGTH_SHORT).show()
+                                showCreateGeofenceDialog = false
+                                pickedGeofenceLatLon = null
+                                refreshAll()
+                            }.onFailure { err ->
+                                geoError = err.message ?: "Failed to create geofence"
+                            }
+                            saving = false
+                        }
+                    }
+                ) { Text(if (saving) "Creating..." else "Create") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !saving,
+                    onClick = {
+                        showCreateGeofenceDialog = false
+                        pickedGeofenceLatLon = null
+                    }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingEmployee?.let { emp ->
+        var fullName by remember(emp.userId) { mutableStateOf(emp.fullName) }
+        var empCode by remember(emp.userId) { mutableStateOf(emp.employeeCode.orEmpty()) }
+        var department by remember(emp.userId) { mutableStateOf(emp.department.orEmpty()) }
+        var phone by remember(emp.userId, editingEmployeePhone) { mutableStateOf(editingEmployeePhone) }
+        var saving by remember { mutableStateOf(false) }
+        var editError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!saving) editingEmployee = null },
+            title = { Text("Edit Employee") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fullName,
+                        onValueChange = { fullName = it },
+                        label = { Text("Full Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = empCode,
+                        onValueChange = { empCode = it },
+                        label = { Text("Employee Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = department,
+                        onValueChange = { department = it },
+                        label = { Text("Department") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Phone") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    editError?.let { Text(it, color = StatusRiskRed, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !saving && fullName.isNotBlank(),
+                    onClick = {
+                        saving = true
+                        editError = null
+                        scope.launch {
+                            runCatching {
+                                api.updateEmployee(
+                                    emp.userId,
+                                    EmployeeUpdateRequest(
+                                        fullName = fullName.trim(),
+                                        employeeCode = empCode.trim().ifBlank { null },
+                                        department = department.trim().ifBlank { null },
+                                        phone = phone.trim().ifBlank { null }
+                                    )
+                                )
+                            }.onSuccess { updated ->
+                                Toast.makeText(context, "Updated ${updated.fullName}", Toast.LENGTH_SHORT).show()
+                                selectedEmployee = selectedEmployee?.copy(
+                                    fullName = updated.fullName,
+                                    employeeCode = updated.employeeCode,
+                                    department = updated.department
+                                )
+                                editingEmployee = null
+                                refreshAll()
+                            }.onFailure { err ->
+                                editError = err.message ?: "Update failed"
+                            }
+                            saving = false
+                        }
+                    }
+                ) { Text(if (saving) "Saving..." else "Save") }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { editingEmployee = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

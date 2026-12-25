@@ -280,3 +280,11 @@ data class InvitationResponse(
     @SerializedName("invite_token") val inviteToken: String? = null,
     @SerializedName("expires_at") val expiresAt: String
 )
+
+data class EmployeeUpdateRequest(
+    @SerializedName("full_name") val fullName: String? = null,
+    val phone: String? = null,
+    @SerializedName("employee_code") val employeeCode: String? = null,
+    val department: String? = null,
+    @SerializedName("is_active") val isActive: Boolean? = null
+)

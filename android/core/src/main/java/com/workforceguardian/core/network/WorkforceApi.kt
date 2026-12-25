@@ -10,6 +10,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -102,6 +103,15 @@ interface WorkforceApi {
 
     @POST("api/v1/admin/invitations")
     suspend fun createInvitation(@Body body: CreateInvitationRequest): InvitationResponse
+
+    @GET("api/v1/admin/employees")
+    suspend fun listEmployees(): List<UserSummary>
+
+    @PATCH("api/v1/admin/employees/{userId}")
+    suspend fun updateEmployee(
+        @Path("userId") userId: String,
+        @Body body: EmployeeUpdateRequest
+    ): UserSummary
 
     @DELETE("api/v1/admin/employees/{userId}")
     suspend fun revokeEmployee(@Path("userId") userId: String)

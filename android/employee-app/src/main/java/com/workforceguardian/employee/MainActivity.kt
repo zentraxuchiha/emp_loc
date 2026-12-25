@@ -581,7 +581,6 @@ private fun EmployeeMainScreen(tokenStore: TokenStore, onLogout: () -> Unit) {
                             color = if (trackingState.isTracking) StatusLiveGreen else MaterialTheme.colorScheme.onSurface
                         )
                         Text("Requested interval: 5 seconds (actual delivery depends on GPS & OS battery policy)")
-                        Text("Provider: ${trackingState.providerMode}")
                         trackingState.lastLatitude?.let { lat ->
                             Text("Latest fix: ${"%.5f".format(lat)}, ${"%.5f".format(trackingState.lastLongitude ?: 0.0)}")
                         }
