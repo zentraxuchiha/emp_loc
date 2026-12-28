@@ -285,7 +285,10 @@ interface WorkforceApi {
                         runCatching {
                             plainClient.newCall(refreshReq).execute().use { res ->
                                 if (!res.isSuccessful) {
-                                    tokenStore.clearSession()
+                                    // Only log out on explicit auth rejection; keep session during temporary 502/503 restarts.
+                                    if (res.code == 401 || res.code == 403) {
+                                        tokenStore.clearSession()
+                                    }
                                     return@authenticator null
                                 }
                                 val bodyStr = res.body?.string() ?: return@authenticator null

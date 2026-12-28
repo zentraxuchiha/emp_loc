@@ -50,7 +50,7 @@ def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> flo
 
 
 @router.post("/batch", response_model=list[LocationPingResponse], status_code=status.HTTP_201_CREATED)
-async def ingest_location_batch(
+def ingest_location_batch(
     payload: LocationBatchRequest,
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
@@ -297,29 +297,35 @@ async def ingest_location_batch(
                 metadata_json={"battery_percent": latest.battery_percent},
             )
     db.commit()
-    await ws_manager.broadcast(
-        auth.org_id,
-        {
-            "event": "location_update",
-            "user_id": auth.user.id,
-            "full_name": auth.user.full_name,
-            "shift_id": active_shift.id,
-            "latitude": latest.latitude,
-            "longitude": latest.longitude,
-            "accuracy_meters": latest.accuracy_meters,
-            "speed_mps": latest.speed_mps,
-            "bearing_deg": latest.bearing_deg,
-            "provider": latest.provider,
-            "battery_percent": latest.battery_percent,
-            "is_charging": latest.is_charging,
-            "network_type": latest.network_type,
-            "recorded_at": latest.recorded_at.isoformat(),
-            "received_at": latest.received_at.isoformat(),
-            "integrity_score": latest.integrity_score,
-            "integrity_flags": latest.integrity_flags,
-            "alerts": emitted_alerts,
-        },
-    )
+    try:
+        import anyio
+        anyio.from_thread.run(
+            ws_manager.broadcast,
+            auth.org_id,
+            {
+                "event": "location_update",
+                "user_id": auth.user.id,
+                "full_name": auth.user.full_name,
+                "shift_id": active_shift.id,
+                "latitude": latest.latitude,
+                "longitude": latest.longitude,
+                "accuracy_meters": latest.accuracy_meters,
+                "speed_mps": latest.speed_mps,
+                "bearing_deg": latest.bearing_deg,
+                "provider": latest.provider,
+                "battery_percent": latest.battery_percent,
+                "is_charging": latest.is_charging,
+                "network_type": latest.network_type,
+                "recorded_at": latest.recorded_at.isoformat(),
+                "received_at": latest.received_at.isoformat(),
+                "integrity_score": latest.integrity_score,
+                "integrity_flags": latest.integrity_flags,
+                "alerts": emitted_alerts,
+            },
+        )
+    except Exception:
+        # WebSocket broadcast is best-effort; never fail location ingestion on WS errors.
+        pass
 
     return [LocationPingResponse.model_validate(p) for p in stored_pings]
 
