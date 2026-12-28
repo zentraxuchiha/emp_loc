@@ -33,12 +33,12 @@ def _run_maintenance_sync(run_purge: bool) -> None:
 
 
 async def _background_maintenance_loop() -> None:
-    """Periodic stale-location/signal-lost scanner (every 5 min) and optional retention purge."""
+    """Periodic stale-location/signal-lost scanner (every 60s) and optional retention purge."""
     tick = 0
     while True:
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)
         tick += 1
-        run_purge = tick % 12 == 0 and get_settings().location_retention_days > 0  # Every ~60 minutes
+        run_purge = tick % 60 == 0 and get_settings().location_retention_days > 0  # Every ~60 minutes
         await asyncio.to_thread(_run_maintenance_sync, run_purge)
 
 

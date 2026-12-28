@@ -11,11 +11,11 @@ from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
 from app.core.config import get_settings
 
-# Argon2id tuned for Render Free (512 MB RAM) while staying strong against brute force.
+# Argon2id is the default in argon2-cffi (RFC 9106 recommended parameters)
 _hasher = PasswordHasher(
-    time_cost=2,
-    memory_cost=32768,
-    parallelism=1,
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=2,
 )
 
 
