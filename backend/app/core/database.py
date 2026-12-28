@@ -15,13 +15,22 @@ class Base(DeclarativeBase):
 def _build_engine():
     settings = get_settings()
     connect_args = {}
+    engine_kwargs = {"pool_pre_ping": True, "future": True}
     if settings.database_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
+    elif settings.database_url.startswith("postgresql"):
+        connect_args = {"connect_timeout": 8}
+        engine_kwargs.update(
+            {
+                "pool_recycle": 300,
+                "pool_size": 3,
+                "max_overflow": 5,
+            }
+        )
     engine = create_engine(
         settings.database_url,
-        pool_pre_ping=True,
         connect_args=connect_args,
-        future=True,
+        **engine_kwargs,
     )
     if settings.database_url.startswith("sqlite"):
         @event.listens_for(engine, "connect")
